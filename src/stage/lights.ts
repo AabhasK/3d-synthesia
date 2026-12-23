@@ -41,8 +41,6 @@ interface Preset {
   hemi: number
 }
 
-const OPEN: Quad = [4, 1, 1, 0.06]
-
 /*
  * Levels were worked out from the post curve, which is linear below 0.6: a white key of linear
  * albedo 0.73 under irradiance E shows 0.73 E / pi. Concert keys at sRGB 120, 30 mm from the front,
@@ -60,15 +58,15 @@ const PRESETS: Record<Lighting, Preset> = {
     sky: [0.012, 0.013, 0.024], ground: [0, 0, 0], hemi: 1,
   },
   studio: {
-    key: [1, 1, 1], keyPower: 2.4, keyFrom: [-300, 1800, 600], keyTo: [0, 0, -60],
-    angle: 0.62, penumbra: 0.5, pool: OPEN,
+    key: [1, 1, 1], keyPower: 1.7, keyFrom: [-500, 1800, 500], keyTo: [-200, 0, -60],
+    angle: 0.62, penumbra: 0.5, pool: [0.31, 1, 1, 0.05],
     fill: [0.9, 0.92, 1], fillPower: 0.3, fillFrom: [900, 700, 1200],
     rim: [1, 1, 1], rimPower: 0.3, rimFrom: [0, 600, -1500],
     sky: [0.07, 0.07, 0.075], ground: [0.02, 0.02, 0.02], hemi: 1,
   },
   morning: {
-    key: [0.96, 0.98, 1], keyPower: 4.3, keyFrom: [-1700, 1300, 300], keyTo: [100, 0, -60],
-    angle: 0.6, penumbra: 0.5, pool: OPEN,
+    key: [0.96, 0.98, 1], keyPower: 2.4, keyFrom: [-1000, 1700, 400], keyTo: [-250, 0, -60],
+    angle: 0.6, penumbra: 0.5, pool: [0.4, 1, 1, 0.08],
     fill: [0.75, 0.82, 1], fillPower: 0.35, fillFrom: [800, 600, 900],
     rim: [0.85, 0.9, 1], rimPower: 0.4, rimFrom: [600, 500, -1500],
     sky: [0.12, 0.13, 0.16], ground: [0.02, 0.02, 0.03], hemi: 1,
@@ -76,35 +74,35 @@ const PRESETS: Record<Lighting, Preset> = {
   // Low from the right. Seen from this light the keyboard runs along screen up, so the cookie
   // fades the warm light out towards the bass and the violet fill takes over there.
   golden: {
-    key: [1, 0.83, 0.6], keyPower: 6.5, keyFrom: [1600, 1000, 300], keyTo: [-100, 0, -60],
+    key: [1, 0.72, 0.4], keyPower: 3.9, keyFrom: [1500, 1200, 300], keyTo: [-100, 0, -60],
     angle: 0.55, penumbra: 0.45, pool: [4, -0.05, 0.15, 0.18],
-    fill: [0.55, 0.5, 0.85], fillPower: 1, fillFrom: [-1200, 1400, 200],
+    fill: [0.55, 0.47, 0.68], fillPower: 0.9, fillFrom: [-1200, 1400, 200],
     rim: [1, 0.75, 0.5], rimPower: 0.4, rimFrom: [-300, 400, -1500],
     sky: [0.05, 0.045, 0.06], ground: [0.01, 0.008, 0.01], hemi: 1,
   },
   // The cone and a narrow cookie together dim both ends of the keyboard.
   candle: {
-    key: [1, 0.74, 0.4], keyPower: 3.4, keyFrom: [200, 1100, 700], keyTo: [0, 0, -60],
-    angle: 0.55, penumbra: 0.7, pool: [0.6, 1, 1, 0.05],
+    key: [1, 0.64, 0.34], keyPower: 2.6, keyFrom: [0, 1300, 100], keyTo: [-170, 0, -60],
+    angle: 0.55, penumbra: 0.7, pool: [0.3, 1, 1, 0.02],
     fill: [0.45, 0.25, 0.12], fillPower: 0.15, fillFrom: [-900, 500, 800],
     rim: [1, 0.6, 0.3], rimPower: 0.25, rimFrom: [0, 400, -1500],
     sky: [0.035, 0.022, 0.012], ground: [0.005, 0.003, 0], hemi: 1,
   },
   // Almost straight down on the middle. The soft cone darkens both ends of the keyboard.
   spotlight: {
-    key: [1, 0.95, 0.86], keyPower: 3.4, keyFrom: [0, 1600, -200], keyTo: [0, 0, -40],
-    angle: 0.45, penumbra: 0.8, pool: [0.6, 1, 1, 0.03],
+    key: [1, 0.95, 0.86], keyPower: 2.2, keyFrom: [-60, 1600, -200], keyTo: [-60, 0, -40],
+    angle: 0.45, penumbra: 0.8, pool: [0.29, 1, 1, 0.02],
     fill: [0.3, 0.3, 0.35], fillPower: 0.05, fillFrom: [-600, 800, 1400],
     rim: [1, 0.9, 0.8], rimPower: 0.2, rimFrom: [0, 500, -1500],
     sky: [0.01, 0.01, 0.012], ground: [0, 0, 0], hemi: 1,
   },
   // Dusty blue: red and green stay close, so the light never turns cyan.
   midnight: {
-    key: [0.74, 0.8, 1], keyPower: 2.8, keyFrom: [-400, 1700, -500], keyTo: [0, 0, -60],
-    angle: 0.6, penumbra: 0.6, pool: OPEN,
-    fill: [0.3, 0.34, 0.6], fillPower: 0.15, fillFrom: [700, 700, 1200],
+    key: [0.44, 0.57, 1], keyPower: 1.45, keyFrom: [-400, 1700, -500], keyTo: [-190, 0, -60],
+    angle: 0.6, penumbra: 0.6, pool: [0.35, 1, 1, 0.05],
+    fill: [0.22, 0.3, 0.6], fillPower: 0.08, fillFrom: [700, 700, 1200],
     rim: [0.5, 0.58, 1], rimPower: 0.3, rimFrom: [-300, 500, -1500],
-    sky: [0.025, 0.03, 0.055], ground: [0, 0, 0.005], hemi: 1,
+    sky: [0.012, 0.018, 0.045], ground: [0, 0, 0.005], hemi: 1,
   },
 }
 

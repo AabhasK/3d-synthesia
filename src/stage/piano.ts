@@ -790,15 +790,15 @@ export function createPiano(): Piano {
     }),
     shared,
     {
-      gain: 3,
-      whiten: 0.75,
+      gain: 2.3,
+      whiten: 0.5,
       tint: 0.6,
       front: 0,
       fall: [60, 150],
       edge: [0, 0, 0],
-      spill: 0.4,
+      spill: 0.16,
       half: STEP / 2,
-      occlusion: [0.38, 0.72],
+      occlusion: [0.22, 0.72],
     },
   )
   // A sounding sharp stays dark: only its back, close to the flare on the lip, catches warm light.
@@ -811,7 +811,7 @@ export function createPiano(): Piano {
     }),
     shared,
     {
-      gain: 0.22,
+      gain: 0.36,
       whiten: 0,
       tint: 0,
       front: 0.04,
@@ -888,7 +888,7 @@ export function createPiano(): Piano {
     },
   )
   const feltMaterial = new MeshPhysicalMaterial({
-    color: 0x5a0a0c,
+    color: 0x120304,
     roughness: 1,
     specularIntensity: 0,
   })

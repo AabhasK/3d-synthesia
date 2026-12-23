@@ -210,12 +210,14 @@ void main() {
   float edge = 1.0 - smoothstep(0.7 * SIZE, SIZE, r);
 
   // A small round core that runs past white, inside a soft round bloom and a wide faint halo.
-  vec2 e = a / vec2(3.2, 2.6);
+  // The rolled rail stretches the core along itself and carries a thin streak to both sides.
+  vec2 e = a / vec2(7.5, 2.6);
   float core = exp(-dot(e, e));
   float bloom = exp(-r * r / 70.0);
   float halo = exp(-r / 15.0);
+  float streak = exp(-abs(a.x) / 16.0 - a.y * a.y / 1.6);
 
-  // A few thin, long, faint rays all round, only after a new attack. The ray index wraps at the
+  // A few soft, long, faint rays all round, only after a new attack. The ray index wraps at the
   // seam of atan, so the rays have no break there; no branch, so fwidth stays defined.
   float rays = 0.0;
   {
@@ -225,18 +227,19 @@ void main() {
     float h = fract(sin(mod(k, n) * 78.233 + seed * 91.7) * 43758.5453);
     float across = abs(t - k) * 6.2831853 / n * r;
     // Widen rays that would be thinner than a pixel, and dim them to match.
-    float w = max(0.35, fwidth(across));
+    float w = max(0.5 + 0.11 * r, fwidth(across));
     float x = across / w;
-    rays = exp(-x * x) * (0.3 / w) * exp(-r / (18.0 + 40.0 * h)) * smoothstep(2.0, 8.0, r)
+    rays = exp(-x * x) * 0.16 * exp(-r / (18.0 + 40.0 * h)) * smoothstep(2.0, 8.0, r)
       * (0.3 + 0.7 * h);
   }
 
-  // A held note keeps only a dimmer warm spot; the white heat belongs to the attack.
+  // A held note keeps a dimmer spot; most of the white heat belongs to the attack.
   vec3 white = vec3(1.0, 0.97, 0.92);
   vec3 warm = mix(vTint, vec3(1.0, 0.55, 0.2), 0.45);
   vec3 col = warm * (halo * 0.25 + bloom * 0.9) * level
-    + mix(vTint, white, 0.6) * rays * star
-    + mix(warm, white, star) * core * (level * 1.5 + star * 6.0);
+    + mix(warm, white, 0.25) * rays * star
+    + warm * streak * (level * 0.8 + star)
+    + mix(warm, white, 0.35 + 0.65 * star) * core * (level * 2.4 + star * 6.0);
   gl_FragColor = vec4(col * edge, 1.0);
 }
 `
