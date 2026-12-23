@@ -26,7 +26,8 @@ If you cloned without submodules, run `git submodule update --init --depth 1`. T
 
 ## How it is made
 
-- `engine/` is [OpenPiano](https://github.com/qiao/openpiano), unmodified and pinned to a commit. It reads MIDI, chooses the fingering, moves the hands and plays the sound.
+- `engine/` is [OpenPiano](https://github.com/qiao/openpiano), unmodified and pinned to a commit. It reads MIDI, moves the hands and plays the sound.
+- `src/fingering/` chooses the fingers with the cost model of the engine. It follows the numbers of printed scores where we have them, and plays a phrase with the same fingers each time.
 - `src/stage/` draws the picture with three.js: piano, falling notes, sparks, hands, clothes, lights and cameras.
 - `src/contract.ts` is the interface between the picture and the rest of the app.
 - The rest of `src/` is the song list, the controls and the player.

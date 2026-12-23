@@ -1,6 +1,7 @@
 /* A development page that draws the stage at a chosen score time and look. It is not part of the build. */
 import { parseMidi } from '@openpiano/score'
-import { planFingering } from '@openpiano/fingering'
+import { planPerformance } from '../../fingering/index'
+import { printedFingers } from '../../fingering/printed'
 import { createStage } from '../index'
 import type { Look } from '../../contract'
 
@@ -11,7 +12,7 @@ const stage = await createStage(canvas)
 async function load(id: string) {
   const bytes = await (await fetch(`/music/classics/${id}.mid`)).arrayBuffer()
   const score = parseMidi(bytes, id)
-  stage.setNotes(planFingering(score.notes, score.pedals))
+  stage.setNotes(planPerformance(score.notes, score.pedals, printedFingers(id)).notes)
 }
 const size = () => stage.size(innerWidth, innerHeight, 1)
 addEventListener('resize', size)

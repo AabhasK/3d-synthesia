@@ -16,7 +16,7 @@ import {
   Volume2,
 } from 'lucide'
 import { cameras, clothes, lightings, palettes, defaultLook, type Stage } from './contract'
-import type { WorkerResponse } from '../engine/apps/web/src/workers/read.worker'
+import type { WorkerRequest, WorkerResponse } from './fingering/read.worker'
 
 const get = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!
@@ -189,14 +189,11 @@ get('#back').onclick = () => {
   library()
   search.focus({ preventScroll: true })
 }
-function parse(bytes: ArrayBuffer, name: string) {
+function parse(bytes: ArrayBuffer, name: string, piece?: string) {
   return new Promise<Exclude<WorkerResponse, { error: string }>>((resolve, reject) => {
-    const reader = new Worker(
-      new URL('../engine/apps/web/src/workers/read.worker.ts', import.meta.url),
-      {
-        type: 'module',
-      },
-    )
+    const reader = new Worker(new URL('./fingering/read.worker.ts', import.meta.url), {
+      type: 'module',
+    })
     worker = reader
     reader.onerror = () => {
       reader.terminate()
@@ -210,7 +207,7 @@ function parse(bytes: ArrayBuffer, name: string) {
         )
       else resolve(data)
     }
-    reader.postMessage({ bytes, name }, [bytes])
+    reader.postMessage({ bytes, name, piece } satisfies WorkerRequest, [bytes])
   })
 }
 async function load(source: Piece | File) {
@@ -229,7 +226,7 @@ async function load(source: Piece | File) {
     const bytes = await data.arrayBuffer()
     if (id !== generation) return
     const title = source instanceof File ? source.name : source.title
-    const result = await parse(bytes, title)
+    const result = await parse(bytes, title, source instanceof File ? undefined : pieceId(source))
     const error = await ready
     if (id !== generation) return
     if (!stage) throw Error(error || 'The piano needs WebGL 2.')

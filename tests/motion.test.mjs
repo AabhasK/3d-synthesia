@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { parseMidi } from '@openpiano/score'
-import { planPerformance } from '@openpiano/fingering'
+import { planPerformance } from '../src/fingering/index.ts'
+import { printedFingers } from '../src/fingering/printed.ts'
 import { prepare, surface } from '../src/stage/motion/action.ts'
 import { Performer } from '../src/stage/motion/performer.ts'
 
@@ -18,7 +19,7 @@ for (const id of ['141', '029', '041']) {
       new URL('../engine/public/music/classics/' + id + '.mid', import.meta.url),
     )
     const score = parseMidi(Uint8Array.from(bytes).buffer, id)
-    const { events } = prepare(planPerformance(score.notes, score.pedals).notes)
+    const { events } = prepare(planPerformance(score.notes, score.pedals, printedFingers(id)).notes)
     assert.ok(events.length)
     const player = new Performer(events)
     let misses = 0,

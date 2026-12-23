@@ -1,0 +1,27 @@
+Printed fingers
+
+src/fingering/printed.json holds finger numbers from public scores, matched note by note to the
+MIDI files. Phrases that come back use the same numbers. The numbers of the Für Elise theme were
+added by hand. The app chooses all other fingers itself.
+
+The file is available under Creative Commons Attribution-ShareAlike 4.0 International:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Mutopia Project, https://www.mutopiaproject.org
+  Beethoven, Moonlight Sonata, typeset by Stewart Holmes, CC BY-SA 4.0
+  Schumann, Kinderszenen No. 6, typeset by Ying-Chun Liu, CC BY 4.0
+  Schumann, Kinderszenen Nos. 1, 5 and 7, typeset by Ying-Chun Liu, CC0 1.0
+  Beethoven, Pathétique Sonata, second movement, typeset by Chris Sawer, CC0 1.0
+  Mozart, Rondo alla turca, typeset by Rune Zedeler and Chris Sawer, CC0 1.0
+  Chopin, Étude Op. 25 No. 1, typeset by Roland Goretzki, CC0 1.0
+  Grieg, Wedding Day at Troldhaugen, typeset by David Whipple, CC0 1.0
+
+MuseScore uploads released as CC0 1.0, found through PDMX (Long, Novack, Berg-Kirkpatrick and
+McAuley, ICASSP 2025, CC BY 4.0) and https://github.com/PLAZMAMA/pdmx-piano
+  Bach, Prelude in C major, BWV 846: https://musescore.com/user/19750301/scores/3872551
+  Beethoven, Für Elise: https://musescore.com/user/13194106/scores/4272331
+  Chopin, Études Op. 10: https://musescore.com/user/108804/scores/4628891
+  Chopin, Études Op. 25: https://musescore.com/user/161593/scores/5505932
+  Mozart, Sonata K. 331: https://musescore.com/user/4834286/scores/5301966
+  Mozart, Sonata K. 545: https://musescore.com/user/32173510/scores/5959617
+  Schubert, Impromptu in A-flat major: https://musescore.com/ha_rub/scores/5641947
