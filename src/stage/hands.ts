@@ -8,6 +8,7 @@ import {
   MeshPhysicalMaterial,
   NoColorSpace,
   Quaternion,
+  ShaderChunk,
   SRGBColorSpace,
   Vector3,
 } from 'three'
@@ -194,25 +195,17 @@ void RE_Direct_Skin(const in IncidentLight directLight, const in vec3 geometryPo
   const in vec3 geometryNormal, const in vec3 geometryViewDir,
   const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material,
   inout ReflectedLight reflectedLight) {
-  // The lights of the sounding keys are close to the fingers. Compress them, or the nearest
-  // finger burns out to one flat colour and loses its form.
-  IncidentLight skinDirect = directLight;
-  float strength = max(directLight.color.r, max(directLight.color.g, directLight.color.b));
-  // They are saturated, which tells them from the lights of the room.
-  float tinted = 1. - min(directLight.color.r, min(directLight.color.g, directLight.color.b))
-    / max(strength, 1e-4);
-  skinDirect.color /= 1. + strength * 1.6 * smoothstep(.55, .85, tinted);
-  RE_Direct_Physical(skinDirect, geometryPosition, geometryNormal, geometryViewDir,
+  RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir,
     geometryClearcoatNormal, material, reflectedLight);
   float nl = dot(geometryNormal, directLight.direction);
   // A narrow wrap keeps the terminator soft and red without flattening the form.
   vec3 wrap = mix(vec3(.32, .12, .09), vec3(.04), skinNail);
   vec3 soft = clamp((vec3(nl) + wrap) / (1. + wrap), 0., 1.);
-  reflectedLight.directDiffuse += .7 * max(soft - saturate(nl), 0.) * skinDirect.color
+  reflectedLight.directDiffuse += .7 * max(soft - saturate(nl), 0.) * directLight.color
     * BRDF_Lambert(material.diffuseContribution);
   vec3 bent = normalize(directLight.direction + geometryNormal * .45);
   float through = pow(saturate(dot(geometryViewDir, -bent)), 3.) + .4 * saturate(-nl);
-  reflectedLight.directDiffuse += skinDirect.color * (through * skinThin) * vec3(.5, .1, .045);
+  reflectedLight.directDiffuse += directLight.color * (through * skinThin) * vec3(.5, .1, .045);
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Skin
@@ -234,6 +227,15 @@ vec3 skinShift = mix(vec3(1.), clamp(skinBrown / max(skinLit, vec3(1e-5)), 0., 4
 reflectedLight.directDiffuse *= skinShift;
 reflectedLight.indirectDiffuse *= skinShift;
 `
+
+// The only point lights are those of the sounding keys, close to the fingers. Compress them, or
+// the nearest finger burns out to one flat colour and loses its form.
+const POINT = 'getPointLightInfo( pointLight, geometryPosition, directLight );'
+const skinLights = ShaderChunk.lights_fragment_begin.replace(
+  POINT,
+  `${POINT}
+  directLight.color *= .45 / (1. + .9 * max(directLight.color.r, directLight.color.g));`,
+)
 
 const nailCoat = /* glsl */ `
 #ifdef USE_CLEARCOAT
@@ -280,6 +282,7 @@ function skinMaterial(bones: Bones, cover: Cover, glow: Glow, wrist: number) {
     fragment = after(fragment, 'normal_fragment_maps', skinNormal)
     fragment = after(fragment, 'emissivemap_fragment', skinGlow)
     fragment = after(fragment, 'lights_physical_pars_fragment', skinLight)
+    fragment = fragment.replace('#include <lights_fragment_begin>', skinLights)
     fragment = after(fragment, 'lights_fragment_end', skinAmbient)
     shader.fragmentShader = after(fragment, 'lights_physical_fragment', nailCoat)
   }
