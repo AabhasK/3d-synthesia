@@ -504,3 +504,143 @@ div[role='menu'] {
     scroll-behavior: auto;
   }
 }
+
+#title-card {
+  position: fixed;
+  top: clamp(28px, 10vh, 120px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(90vw, 960px);
+  text-align: center;
+  pointer-events: none;
+  text-shadow:
+    0 2px 14px #000,
+    0 0 42px #eee6ff40;
+}
+#title-card span {
+  display: block;
+  margin-bottom: clamp(6px, 1.5vh, 16px);
+  font-size: clamp(10px, 1vw, 14px);
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #c9c9d6;
+}
+#title-card em {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font: italic clamp(25px, min(4.4vw, 7vh), 60px)/1.15 var(--book);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #title-card > * {
+    animation: title-fade 4.1s ease-in-out both;
+  }
+}
+@keyframes title-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  10%,
+  85.36% {
+    opacity: 1;
+  }
+}
+@media (max-height: 480px) {
+  #title-card {
+    top: 6vh;
+  }
+  #title-card em {
+    -webkit-line-clamp: 2;
+  }
+}
+
+div[role='menu']:has([data-swatch]) {
+  min-width: 164px;
+  background: #08090deb;
+  border-color: #ffffff18;
+  border-radius: 18px;
+  padding: 10px 8px;
+}
+div[role='menu'] button[data-swatch] {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  border-radius: 11px;
+  color: #aaaab7;
+  font-size: 13px;
+  opacity: 1;
+  white-space: nowrap;
+}
+div[role='menu'] button[data-swatch]:is(:hover, :focus-visible, [aria-checked='true']) {
+  background: #ffffff10;
+  color: #faf9fc;
+}
+[data-swatch][aria-checked='true']::after {
+  content: none;
+}
+[data-swatch]::before {
+  content: '';
+  flex: 0 0 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow:
+    inset 0 0 0 1px #ffffff2b,
+    0 0 14px #ffffff2b;
+}
+[data-swatch='sweater'],
+[data-swatch='long-sweater'] {
+  --swatch: #24262d;
+}
+[data-swatch='blue-shirt'] {
+  --swatch: #1d3056;
+}
+[data-swatch='white-shirt'] {
+  --swatch: #eeeae5;
+}
+[data-swatch='concert'] {
+  --swatch: linear-gradient(115deg, #9eb6de, #25314d 55%, #10111c);
+}
+[data-swatch='studio'] {
+  --swatch: linear-gradient(115deg, #eff2ff, #8b9ec0);
+}
+[data-swatch='morning'] {
+  --swatch: linear-gradient(115deg, #fff, #bdd6f2);
+}
+[data-swatch='golden'] {
+  --swatch: linear-gradient(115deg, #ffdf9e, #e87a43);
+}
+[data-swatch='candle'] {
+  --swatch: linear-gradient(115deg, #ffc56a, #75290f);
+}
+[data-swatch='spotlight'] {
+  --swatch: linear-gradient(115deg, #fff9ed, #14151a 80%);
+}
+[data-swatch='midnight'] {
+  --swatch: linear-gradient(115deg, #8facf0, #112144);
+}
+[data-swatch='dusk'] {
+  --swatch: linear-gradient(115deg, #bca2fe, #ffb879);
+}
+[data-swatch='moonlight'] {
+  --swatch: linear-gradient(115deg, #98c7ff, #f6a6ac);
+}
+[data-swatch='pearl'] {
+  --swatch: linear-gradient(115deg, #c0d7ff, #ffe0c0);
+}
+[data-swatch='aurora'] {
+  --swatch: linear-gradient(115deg, #7ff2d4, #c5a4ff);
+}
+[data-swatch='ember'] {
+  --swatch: linear-gradient(115deg, #ffc27b, #ff858a);
+}
+@media (forced-colors: active) {
+  [data-swatch][aria-checked='true']::after {
+    content: '✓';
+  }
+}

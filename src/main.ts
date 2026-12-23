@@ -37,6 +37,40 @@ const graphicsMessage =
 const audioMessage = 'Sound is blocked. Allow audio for this page, then press Play.'
 const counter = statistics()
 const look = { ...defaultLook }
+const titleCard = document.createElement('div')
+titleCard.id = 'title-card'
+titleCard.setAttribute('aria-hidden', 'true')
+canvas.after(titleCard)
+let introTimer = 0
+let cardTimer = 0
+let pendingNotes: Parameters<Stage['setNotes']>[0] | undefined
+
+function dismissCard() {
+  clearTimeout(cardTimer)
+  titleCard.hidden = true
+  titleCard.replaceChildren()
+}
+
+function showCard(title: string, composer?: string) {
+  dismissCard()
+  if (composer) {
+    const name = document.createElement('span')
+    name.textContent = composer
+    titleCard.append(name)
+  }
+  const work = document.createElement('em')
+  work.textContent = title
+  titleCard.append(work)
+  titleCard.hidden = false
+  cardTimer = window.setTimeout(dismissCard, reduced.matches ? 3500 : 4100)
+}
+
+function finishIntro() {
+  clearTimeout(introTimer)
+  introTimer = 0
+  if (pendingNotes) stage?.setNotes(pendingNotes)
+  pendingNotes = undefined
+}
 let stage: Stage | undefined
 let generation = 0,
   timer = 0,
@@ -133,6 +167,10 @@ get('#credits').onclick = () => {
   dialog.showModal()
 }
 function library() {
+  clearTimeout(introTimer)
+  introTimer = 0
+  pendingNotes = undefined
+  dismissCard()
   counter?.stop()
   generation++
   worker?.terminate()
@@ -192,7 +230,7 @@ async function load(source: Piece | File) {
     const error = await ready
     if (id !== generation) return
     if (!stage) throw Error(error || 'The piano needs WebGL 2.')
-    stage.setNotes(result.notes)
+    stage.setNotes([])
     const duration = result.score.duration + releaseTailSeconds
     piano.load({ ...result.score, duration }, true)
     position.max = String(duration)
@@ -208,7 +246,17 @@ async function load(source: Piece | File) {
     footer.hidden = false
     wake()
     if (document.body.matches(':focus-visible') || keyboard) get('#play').focus()
-    await startAudio()
+    notify()
+    pendingNotes = result.notes
+    // Warm the sample bank while the piano is at rest. Play retries failed loads.
+    void piano.prepareWindow(0, 14).catch(() => {})
+    stage.frame(0, false)
+    showCard(title, current?.composer)
+    introTimer = window.setTimeout(() => {
+      if (id !== generation) return
+      finishIntro()
+      void startAudio()
+    }, 2000)
   } catch (e) {
     if (id === generation) {
       library()
@@ -253,7 +301,10 @@ async function startAudio() {
 }
 function toggle() {
   if (footer.hidden) return
-  if (piano.playing) piano.pause()
+  if (introTimer) {
+    finishIntro()
+    dismissCard()
+  } else if (piano.playing) piano.pause()
   else {
     if (piano.time >= Number(position.max) - 0.01) piano.seek(0)
     void startAudio()
@@ -281,7 +332,14 @@ get('#mute').onclick = () => {
 }
 updateRange(volume)
 piano.volume = 0.85
-position.oninput = () => piano.seek(position.valueAsNumber)
+function seek(seconds: number) {
+  const starting = Boolean(introTimer)
+  finishIntro()
+  dismissCard()
+  piano.seek(seconds)
+  if (starting) void startAudio()
+}
+position.oninput = () => seek(position.valueAsNumber)
 get('#full').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen()
@@ -354,6 +412,7 @@ for (const [key, label, icon, choices] of [
     option.role = 'menuitemradio'
     option.tabIndex = -1
     option.textContent = text
+    if (key !== 'camera') option.dataset.swatch = value
     option.setAttribute('aria-checked', String(value === look[key]))
     option.onclick = () => {
       Object.assign(look, { [key]: value })
@@ -384,7 +443,7 @@ window.onkeydown = (e) => {
     toggle()
   }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
-    piano.seek(Math.max(0, Math.min(+position.max, piano.time + (e.key === 'ArrowLeft' ? -5 : 5))))
+    seek(Math.max(0, Math.min(+position.max, piano.time + (e.key === 'ArrowLeft' ? -5 : 5))))
 }
 function wake() {
   document.body.classList.remove('idle')
@@ -426,8 +485,9 @@ function draw() {
       const others = pieces.filter((p) => p !== current)
       void load(others[Math.floor(Math.random() * others.length)])
     }
-    if (last !== piano.playing) {
-      last = piano.playing
+    const active = Boolean(introTimer) || piano.playing
+    if (last !== active) {
+      last = active
       get('#play').innerHTML = last ? '<i data-lucide="pause"></i>' : '<i data-lucide="play"></i>'
       createIcons({ icons })
       wake()
