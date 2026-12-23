@@ -1,5 +1,5 @@
 {
-  "name": "piano-visualizer",
+  "name": "3d-synthesia",
   "version": "0.1.0",
   "private": true,
   "description": "Watch two hands play any MIDI file on a piano in the browser.",

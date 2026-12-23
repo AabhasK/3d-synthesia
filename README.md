@@ -1,4 +1,4 @@
-# Piano Visualizer
+# 3d-synthesia
 
 Pick a classical piece, or drop in any MIDI file, and watch two hands play it on a piano in your browser.
 Notes fall onto a full 88-key keyboard, and you can change the clothes, the lighting, the note colours and the camera.
@@ -10,8 +10,8 @@ Notes fall onto a full 88-key keyboard, and you can change the clothes, the ligh
 You need Node.js 22.12 or later, pnpm 10 and a browser with WebGL 2.
 
 ```sh
-git clone --recurse-submodules <this repository>
-cd piano-visualizer
+git clone --recurse-submodules <this repository> 3d-synthesia
+cd 3d-synthesia
 pnpm install
 pnpm dev
 ```
