@@ -89,12 +89,15 @@ function notify(text = '', delay = 0) {
 }
 function resize() {
   stage?.size(innerWidth, innerHeight, Math.min(devicePixelRatio, 1.5) * scale)
+  if (footer.hidden) stage?.frame(piano.time, false)
 }
 window.addEventListener('resize', resize)
 const ready = import('./stage/index')
   .then(async ({ createStage }) => {
     stage = await createStage(canvas, look)
     resize()
+    // The library shows the resting piano out of focus behind it.
+    if (footer.hidden) stage.frame(0, false)
     counter?.ready()
   })
   .catch((error) => {
@@ -425,7 +428,10 @@ for (const [key, label, icon, choices] of [
     }
     menu.append(option)
   }
-  get('#looks').append(button, menu)
+  const group = document.createElement('div')
+  group.className = 'look'
+  group.append(button, menu)
+  get('#looks').append(group)
 }
 createIcons({ icons })
 window.addEventListener('pointerdown', (e) => {

@@ -28,19 +28,19 @@ main {
   overflow: auto;
   padding: clamp(35px, 8.7vh, 98px) max(20px, (100% - 720px)/2) 100px;
   scrollbar-width: none;
-  background: radial-gradient(ellipse 70% 15% at 50% 60%, #262732 0%, transparent 100%), #030408;
+  background: #030408a6;
   mask-image: linear-gradient(black 85%, transparent);
 }
 body:has(main:not([hidden])) canvas {
-  visibility: hidden;
+  filter: blur(22px) brightness(0.7);
 }
 h1 {
   margin: 0;
-  font: italic clamp(32px, 5.2vw, 54px)/1.2 var(--book);
+  font: italic clamp(32px, 6vw, 68px)/1.2 var(--book);
   text-shadow: 0 0 48px #ffe1f466;
 }
 p {
-  margin: 6px 0 27px;
+  margin: 9px 0 27px;
   color: #999aa2;
 }
 button,
@@ -80,7 +80,7 @@ h2 {
   letter-spacing: 3px;
   text-transform: uppercase;
   color: #71727c;
-  margin: 46px 0 12px;
+  margin: 38px 0 12px;
 }
 section button {
   display: flex;
@@ -101,7 +101,6 @@ small {
   text-align: right;
   flex-shrink: 0;
 }
-section button:hover,
 div[role='menu'] button:hover {
   background: #ffffff0e;
   color: white;
@@ -145,10 +144,11 @@ footer {
   width: 100%;
   background: linear-gradient(transparent, #000b);
   padding: 40px 3.2vw max(20px, env(safe-area-inset-bottom));
-  transition: opacity 0.35s;
 }
 .idle footer:not(:has(:focus-visible)) {
   opacity: 0;
+  transform: translateY(12px);
+  filter: blur(5px);
 }
 .idle {
   cursor: none;
@@ -642,5 +642,120 @@ div[role='menu'] button[data-swatch]:is(:hover, :focus-visible, [aria-checked='t
 @media (forced-colors: active) {
   [data-swatch][aria-checked='true']::after {
     content: '✓';
+  }
+}
+
+/* Each menu opens above its own button. */
+.look {
+  position: relative;
+}
+div[role='menu'] {
+  right: -8px;
+}
+nav button {
+  color: #e8ecf6a8;
+  opacity: 1;
+}
+nav button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: #fff;
+  filter: drop-shadow(0 0 9px #bca9ffd9);
+}
+section:has(button:hover) button:not(:hover) {
+  opacity: 0.5;
+}
+/* The search field shows focus as a lit line under it. */
+input[type='search']:focus-visible {
+  outline: none;
+  border-color: #8f86bd;
+  box-shadow: 0 9px 14px -12px #b9a9ff;
+}
+@media (forced-colors: active) {
+  input[type='search']:focus-visible {
+    outline: 2px solid;
+  }
+}
+@media (pointer: fine) and (min-width: 881px) {
+  div[role='menu'] button {
+    min-height: 36px;
+  }
+}
+
+/*
+ * Parts of the page come into focus: they fade, rise a little and lose a blur. The discrete
+ * display transition keeps a part on screen while it leaves, although it is already hidden.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  main,
+  #credits,
+  footer,
+  output,
+  aside,
+  dialog,
+  div[role='menu'] {
+    --settle: cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition:
+      opacity 0.6s var(--settle),
+      transform 0.7s var(--settle),
+      filter 0.6s ease,
+      display 0.7s allow-discrete,
+      overlay 0.7s allow-discrete;
+  }
+  [hidden],
+  dialog:not([open]) {
+    pointer-events: none;
+    opacity: 0;
+  }
+  main:not([hidden]),
+  #credits:not([hidden]) {
+    transition-delay: 0.25s;
+  }
+  div[role='menu'][hidden],
+  dialog:not([open]) {
+    transform: translateY(8px);
+    filter: blur(6px);
+  }
+  footer[hidden] {
+    transform: translateY(12px);
+    filter: blur(5px);
+  }
+  @starting-style {
+    main:not([hidden]),
+    #credits:not([hidden]),
+    output:not([hidden]),
+    aside:not([hidden]) {
+      opacity: 0;
+    }
+    div[role='menu']:not([hidden]),
+    dialog[open] {
+      opacity: 0;
+      transform: translateY(8px);
+      filter: blur(6px);
+    }
+    footer:not([hidden]) {
+      opacity: 0;
+      transform: translateY(12px);
+      filter: blur(5px);
+    }
+  }
+  canvas {
+    transition: filter 0.9s ease;
+  }
+  nav button,
+  #open,
+  #credits,
+  section button,
+  div[role='menu'] button[data-swatch],
+  div[role='menu'] button {
+    transition:
+      color 0.5s ease,
+      background-color 0.5s ease,
+      filter 0.5s ease,
+      opacity 0.6s ease;
+  }
+  #credits {
+    transition:
+      color 0.5s ease,
+      opacity 0.6s ease,
+      display 0.7s allow-discrete;
   }
 }
