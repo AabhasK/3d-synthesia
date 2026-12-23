@@ -13,3 +13,4 @@ reference/
 # Counter database
 *.sqlite
 *.sqlite-*
+sleeve-bake.log

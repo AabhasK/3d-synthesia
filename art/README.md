@@ -10,3 +10,8 @@ Read every other attribute from `hand.dat` through the source index. UVs follow 
 `skin-normal.webp` is a tangent-space normal map in the OpenGL convention (+Y), baked against MikkTSpace tangents.
 `preview.png` is a 900x900 Cycles render of the back of the hand from above, made with the baked maps.
 Colours, crease strengths and noise scales are constants near the top of `skin.py` and in `skin_material()`.
+
+# Sleeves
+
+Run from the repository root: `blender --background --factory-startup --python art/sleeve.py -- public/sleeve`. Plain Python with NumPy gives the same files: `python art/sleeve.py public/sleeve`.
+The script builds the cuffs and the folded sleeves of the four outfits and writes `garments.bin` and `twill.rgb`. It leaves `sleeve-bake.log` in the repository root.

@@ -3,6 +3,11 @@ import {
   BufferGeometry,
   CatmullRomCurve3,
   Color,
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Matrix4,
+  RepeatWrapping,
   DoubleSide,
   DynamicDrawUsage,
   Group,
@@ -117,7 +122,7 @@ if (uKind < 2.5) {
     float stitch = fract(around * uRadius / 2.4);
     float dash = smoothstep(.15, .3, stitch) * (1. - smoothstep(.6, .75, stitch));
     // One row of topstitching, near the opening at the hand.
-    float line = clothLine(vCloth.y - 5.5, .35);
+    float line = clothLine(edge - 4., .4);
     clothShade *= .85 + .15 * smoothstep(0., 1.5, edge);
     clothShade *= 1. - .14 * line + .1 * line * dash;
     clothHeight += .05 * line * (dash - .6);
@@ -175,6 +180,7 @@ class Tube {
   private readonly profile: Float32Array
   private readonly position: BufferAttribute
   private readonly normal: BufferAttribute
+  private readonly times: Float32Array
   private readonly point = new Vector3()
   private readonly ahead = new Vector3()
   private readonly behind = new Vector3()
@@ -182,23 +188,33 @@ class Tube {
   private readonly lat = new Vector3()
   private readonly depth = new Vector3()
 
-  constructor(rows: number, around: number, shape: Shape, period: number, span: number) {
+  constructor(
+    rows: number,
+    around: number,
+    shape: Shape,
+    period: number,
+    span: number,
+    grid?: Int16Array,
+  ) {
     this.rows = rows
     this.around = around
     const ring = around + 1
     const count = rows * ring
     const profile = (this.profile = new Float32Array(count * 2))
     const cloth = new Float32Array(count * 3)
+    this.times = new Float32Array(rows)
+    const uv = new Float32Array(count * 2)
     let girth = 0
     for (let r = 0; r < rows; r++) {
       const t = r / (rows - 1)
+      this.times[r] = grid ? (grid[4 * r * ring + 2] - grid[2]) / (32 * span) : t
       for (let j = 0; j < around; j++) {
         const a = (j / around) * TAU
         const [w, h, x, y, cavity] = shape(t, a)
         const v = r * ring + j
         profile[2 * v] = x + Math.cos(a) * w
         profile[2 * v + 1] = y + Math.sin(a) * h
-        cloth[3 * v + 1] = t * span
+        cloth[3 * v + 1] = this.times[r] * span
         cloth[3 * v + 2] = cavity
         if (j > 0) {
           const du = profile[2 * v] - profile[2 * v - 2]
@@ -221,7 +237,12 @@ class Tube {
     // A whole number of repeats keeps the pattern continuous across the seam.
     this.units = Math.max(1, Math.round(girth / period))
     for (let r = 0; r < rows; r++) {
-      for (let j = 0; j <= around; j++) cloth[3 * (r * ring + j)] = (j / around) * this.units
+      for (let j = 0; j <= around; j++) {
+        const v = r * ring + j
+        cloth[3 * v] = (j / around) * this.units
+        uv[2 * v] = (4 * j) / around
+        uv[2 * v + 1] = this.times[r] * 7
+      }
     }
     this.position = new BufferAttribute(new Float32Array(count * 3), 3)
     this.position.setUsage(DynamicDrawUsage)
@@ -229,6 +250,7 @@ class Tube {
     this.normal.setUsage(DynamicDrawUsage)
     this.geometry.setAttribute('position', this.position)
     this.geometry.setAttribute('normal', this.normal)
+    if (grid) this.geometry.setAttribute('uv', new BufferAttribute(uv, 2))
     this.geometry.setAttribute('aCloth', new BufferAttribute(cloth, 3))
     const index: number[] = []
     for (let r = 0; r < rows - 1; r++) {
@@ -250,7 +272,7 @@ class Tube {
     const { profile, point, ahead, behind, tangent, lat, depth, rows, around } = this
     const ring = around + 1
     for (let r = 0; r < rows; r++) {
-      const t = r / (rows - 1)
+      const t = this.times[r]
       curve.getPoint(t, point)
       curve.getPoint(Math.min(1, t + 0.002), ahead)
       curve.getPoint(Math.max(0, t - 0.002), behind)
@@ -413,14 +435,7 @@ function straight(group: Group, rig: Rig, tube: Tube, material: Material, offset
  * The sleeve from `start` mm past the wrist, over the elbow and on past the shoulder. It stays an
  * open tube; the far end lies beyond the fade and out of frame, so no end cap ever shows.
  */
-function body(
-  group: Group,
-  rig: Rig,
-  tube: Tube,
-  material: Material,
-  start: number,
-  side: number,
-) {
+function body(group: Group, rig: Rig, tube: Tube, material: Material, start: number, side: number) {
   addMesh(group, tube.geometry, material)
   const p = Array.from({ length: 7 }, () => new Vector3())
   const curve = new CatmullRomCurve3(p)
@@ -567,12 +582,7 @@ function ribbedCuff(
 }
 
 /** Three turns of a rolled sleeve, tight to the forearm at the lower edge. */
-function rolledBand(
-  fit: (d: number) => Section,
-  side: number,
-  d0: number,
-  length: number,
-): Shape {
+function rolledBand(fit: (d: number) => Section, side: number, d0: number, length: number): Shape {
   const at = perRow(fit, d0, length)
   return (t, a) => {
     const s = at(t)
@@ -582,6 +592,200 @@ function rolledBand(
     const lift = 1.5 + tuck * (4.5 + 4.5 * turn + wobble)
     return [s.w + lift, s.h + lift, s.x * side, s.y, 0.75 * (1 - turn) * tuck + 0.5 * (1 - tuck)]
   }
+}
+
+function makeButton(group: Group) {
+  const profile = [
+    [0, 0],
+    [4.7, 0],
+    [5.34, 0.38],
+    [5.45, 1.29],
+    [5.25, 1.83],
+    [4.89, 2.02],
+    [4.47, 2.01],
+    [4.04, 1.85],
+    [3.71, 1.43],
+    [3.36, 1.24],
+    [0, 1.19],
+  ]
+  const buttonGeometry = new LatheGeometry(
+    profile.map(([r, y]) => new Vector2(r, y)),
+    24,
+  )
+  const bp = buttonGeometry.getAttribute('position')
+  const local = new Float32Array(bp.count * 3)
+  for (let i = 0; i < bp.count; i++) local.set([bp.getX(i), bp.getZ(i), bp.getY(i)], 3 * i)
+  buttonGeometry.setAttribute('aCloth', new BufferAttribute(local, 3))
+  const button = addMesh(
+    group,
+    buttonGeometry,
+    clothMaterial(pearl, { kind: BUTTON, units: 1, radius: 1, pitch: 1, span: 1 }),
+  )
+  return button
+}
+
+const bodyRows = 80
+const bodyEdges = 48
+const cuffRows = 17
+const cuffEdges = 80
+const bodySize = bodyRows * (bodyEdges + 1) * 4
+const outfitSize = bodySize + cuffRows * (cuffEdges + 1) * 4
+
+async function readCloth() {
+  const read = async (name: string, size: number) => {
+    const response = await fetch(import.meta.env.BASE_URL + 'sleeve/' + name)
+    if (!response.ok) throw Error(name)
+    const bytes = await response.arrayBuffer()
+    if (bytes.byteLength !== size) throw Error(name)
+    return bytes
+  }
+  const [mesh, pixels] = await Promise.all([
+    read('garments.bin', 4 + 8 * outfitSize * 2),
+    read('twill.rgb', 256 * 256 * 3),
+  ])
+  if (new DataView(mesh).getUint32(0) !== 0x534c5631) throw Error('Invalid sleeve data')
+  const rgb = new Uint8Array(pixels)
+  const rgba = new Uint8Array(256 * 256 * 4)
+  for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
+    rgba[j] = rgb[i]
+    rgba[j + 1] = rgb[i + 1]
+    rgba[j + 2] = rgb[i + 2]
+    rgba[j + 3] = 255
+  }
+  return { profiles: new Int16Array(mesh, 4), rgba }
+}
+
+let bake: ReturnType<typeof readCloth> | undefined
+
+function tailored(
+  rig: Rig,
+  side: number,
+  data: Int16Array,
+  map: DataTexture,
+  style: number,
+): Outfit {
+  const group = new Group()
+  const knit = style >= 2
+  const finish = knit ? wool : style === 0 ? cotton : navy
+  const from = [39, 61, 24, -16][style]
+  const span = [55, 55, 60, 76][style]
+  const start = data[2] / 32
+  const tube = new Tube(
+    bodyRows,
+    bodyEdges,
+    (t, a) => {
+      const i =
+        4 * (Math.round(t * (bodyRows - 1)) * (bodyEdges + 1) + Math.round((a / TAU) * bodyEdges))
+      return [0, 0, data[i] / 32, data[i + 1] / 32, data[i + 3] / 4096]
+    },
+    knit ? 3.8 : 1,
+    520,
+    data,
+  )
+  const fabric = tubeMaterial(finish, knit ? KNIT : WOVEN, tube, knit ? 3.1 : 1, 520)
+  fabric.normalMap = map
+  fabric.normalScale.setScalar(knit ? 0.32 : 0.68)
+  const bend = body(group, rig, tube, fabric, start, side)
+
+  // Keep the turned hem, button and lining rigid relative to the forearm.
+  const band = new Group()
+  group.add(band)
+  const geometry = new BufferGeometry()
+  const ring = cuffEdges + 1
+  const xyz = new Float32Array((cuffRows + 2) * ring * 3)
+  const pattern = new Float32Array(xyz.length)
+  const indices: number[] = []
+  const units = knit ? 32 : 242
+  for (let r = 0; r < cuffRows; r++) {
+    for (let j = 0; j < ring; j++) {
+      const v = r * ring + j
+      const i = bodySize + 4 * v
+      for (let k = 0; k < 3; k++) xyz[3 * v + k] = data[i + k] / 32
+      pattern[3 * v] = (units * j) / cuffEdges
+      pattern[3 * v + 1] = xyz[3 * v + 2] - from
+      pattern[3 * v + 2] = data[i + 3] / 4096
+      if (r < cuffRows - 1 && j < cuffEdges)
+        indices.push(v, v + 1, v + ring, v + 1, v + 1 + ring, v + ring)
+    }
+  }
+  if (!knit) {
+    // Close the two exposed cut ends of the overlapping band.
+    const inside = [16, 15, 14, 14, 13, 13, 13, 12, 12, 11, 10]
+    for (const j of [0, cuffEdges]) {
+      for (let r = 0; r < 10; r++) {
+        const face = Array.from(
+          new Set([r, r + 1, inside[r + 1], inside[r]]),
+          (row) => row * ring + j,
+        )
+        if (j) face.reverse()
+        indices.push(face[0], face[1], face[2])
+        if (face.length === 4) indices.push(face[0], face[2], face[3])
+      }
+    }
+  }
+  // A recessed lining runs into the skin before its cut plane. The mouth remains open.
+  for (let j = 0; j < ring; j++) {
+    const angle = (TAU * j) / cuffEdges
+    const v = cuffRows * ring + j
+    for (const i of [v, v + ring]) {
+      const scale = i === v ? 1 : 0.48
+      xyz[3 * i] = (knit ? (style === 3 ? 39 : 36) : 40) * scale * Math.cos(angle) - 2.8 * side
+      xyz[3 * i + 1] = (knit ? (style === 3 ? 31 : 26) : 30) * scale * Math.sin(angle) + 1
+      xyz[3 * i + 2] = from + (i === v ? 14 : 21)
+      pattern.set([(j * units) / cuffEdges, 16, 1.59], 3 * i)
+    }
+    if (j < cuffEdges) indices.push(v, v + 1, v + ring, v + 1, v + 1 + ring, v + ring)
+  }
+  geometry.setIndex(indices)
+  geometry.setAttribute('position', new BufferAttribute(xyz, 3))
+  geometry.setAttribute('aCloth', new BufferAttribute(pattern, 3))
+  geometry.computeVertexNormals()
+  const column = 77
+  const material = clothMaterial(finish, {
+    kind: knit ? RIB : WOVEN,
+    units,
+    radius: 38,
+    pitch: knit ? 3.1 : 1,
+    span,
+    hem: true,
+    placket: knit ? undefined : (TAU * column) / cuffEdges,
+    side: 1,
+  })
+  addMesh(band, geometry, material)
+  if (!knit) {
+    const button = makeButton(band)
+    const v = 5 * ring + column
+    button.position.fromArray(xyz, 3 * v)
+    const n = new Vector3().fromBufferAttribute(geometry.getAttribute('normal'), v)
+    button.position.addScaledVector(n, -0.3)
+    button.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), n)
+  }
+  const basis = new Matrix4()
+  const lat = new Vector3(),
+    depth = new Vector3()
+  return {
+    group,
+    cover: from + COVER_MARGIN,
+    update() {
+      const { axis } = rig
+      lat.set(1, 0, 0).addScaledVector(axis, -axis.x)
+      if (lat.lengthSq() < 1e-6) lat.set(0, 0, 1).addScaledVector(axis, -axis.z)
+      lat.normalize()
+      depth.crossVectors(axis, lat)
+      band.position.copy(rig.wrist)
+      band.quaternion.setFromRotationMatrix(basis.makeBasis(lat, depth, axis))
+      bend()
+    },
+  }
+}
+
+function releaseGroup(group: Group) {
+  group.traverse((node) => {
+    if (node instanceof Mesh) {
+      node.geometry.dispose()
+      ;(node.material as Material).dispose()
+    }
+  })
 }
 
 export interface Sleeve {
@@ -635,32 +839,7 @@ export function createSleeve(hand: HandShape, side: number): Sleeve {
       straight(group, rig, cuffTube, cuffMaterial, [39, 59, 79, 99]),
       body(group, rig, bodyTube, tubeMaterial(cotton, WOVEN, bodyTube, 1, 560), 85, side),
     ]
-    const profile = [
-      [0, 0],
-      [4.7, 0],
-      [5.34, 0.38],
-      [5.45, 1.29],
-      [5.25, 1.83],
-      [4.89, 2.02],
-      [4.47, 2.01],
-      [4.04, 1.85],
-      [3.71, 1.43],
-      [3.36, 1.24],
-      [0, 1.19],
-    ]
-    const buttonGeometry = new LatheGeometry(
-      profile.map(([r, y]) => new Vector2(r, y)),
-      24,
-    )
-    const bp = buttonGeometry.getAttribute('position')
-    const local = new Float32Array(bp.count * 3)
-    for (let i = 0; i < bp.count; i++) local.set([bp.getX(i), bp.getZ(i), bp.getY(i)], 3 * i)
-    buttonGeometry.setAttribute('aCloth', new BufferAttribute(local, 3))
-    const button = addMesh(
-      group,
-      buttonGeometry,
-      clothMaterial(pearl, { kind: BUTTON, units: 1, radius: 1, pitch: 1, span: 1 }),
-    )
+    const button = makeButton(group)
     const buttonVertex = cuffTube.vertex(20, column)
     const normal = new Vector3()
     const up = new Vector3(0, 1, 0)
@@ -688,9 +867,13 @@ export function createSleeve(hand: HandShape, side: number): Sleeve {
       470,
     )
     const updates = [
-      straight(group, rig, bandTube, tubeMaterial(navy, WOVEN, bandTube, 1, 64), [
-        150, 171, 192, 214,
-      ]),
+      straight(
+        group,
+        rig,
+        bandTube,
+        tubeMaterial(navy, WOVEN, bandTube, 1, 64),
+        [150, 171, 192, 214],
+      ),
       body(group, rig, bodyTube, tubeMaterial(navy, WOVEN, bodyTube, 1, 470), 196, side),
     ]
     return {
@@ -748,7 +931,53 @@ export function createSleeve(hand: HandShape, side: number): Sleeve {
     sweater: sweater(24, 60, 4.5, 72),
     'long-sweater': sweater(-16, 76, 7, 50),
   }
-  let current: Outfit = outfits['white-shirt']
+  let selected: Clothes = 'white-shirt'
+  let current: Outfit = outfits[selected]
+  let disposed = false
+  let texture: DataTexture | undefined
+  bake ??= readCloth()
+  void bake
+    .then(({ profiles, rgba }) => {
+      if (disposed) return
+      const map = new DataTexture(rgba, 256, 256)
+      map.wrapS = map.wrapT = RepeatWrapping
+      map.generateMipmaps = true
+      map.magFilter = LinearFilter
+      map.minFilter = LinearMipmapLinearFilter
+      map.needsUpdate = true
+      const names: Clothes[] = ['white-shirt', 'blue-shirt', 'sweater', 'long-sweater']
+      const built: Outfit[] = []
+      try {
+        for (const [index, name] of names.entries()) {
+          const offset = ((side < 0 ? 0 : 4) + index) * outfitSize
+          const item = tailored(
+            rig,
+            side,
+            profiles.subarray(offset, offset + outfitSize),
+            map,
+            index,
+          )
+          built.push(item)
+          item.group.visible = name === selected
+          if (item.group.visible && rig.posed) item.update()
+        }
+      } catch (error) {
+        map.dispose()
+        for (const item of built) releaseGroup(item.group)
+        throw error
+      }
+      texture = map
+      for (const [i, name] of names.entries()) {
+        object.remove(outfits[name].group)
+        releaseGroup(outfits[name].group)
+        outfits[name] = built[i]
+        object.add(built[i].group)
+      }
+      current = outfits[selected]
+    })
+    .catch(() => {
+      /* The fitted procedural garments stay in use offline. */
+    })
   for (const outfit of Object.values(outfits)) {
     outfit.group.visible = outfit === current
     object.add(outfit.group)
@@ -763,6 +992,7 @@ export function createSleeve(hand: HandShape, side: number): Sleeve {
       const next = outfits[clothes]
       if (next === current) return
       current.group.visible = false
+      selected = clothes
       current = next
       current.group.visible = true
       if (rig.posed) current.update()
@@ -776,12 +1006,9 @@ export function createSleeve(hand: HandShape, side: number): Sleeve {
       current.update()
     },
     dispose() {
-      object.traverse((node) => {
-        if (node instanceof Mesh) {
-          node.geometry.dispose()
-          ;(node.material as Material).dispose()
-        }
-      })
+      disposed = true
+      releaseGroup(object)
+      texture?.dispose()
     },
   }
 }
