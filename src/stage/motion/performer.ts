@@ -218,6 +218,8 @@ function steer(part: Part, mind: Mind, t: number): Guide & Pick<Wrist, 'recent'>
   const { recent, leap, idle, wide } = part.phrase(t)
   const pose = mind.at(part.side > 0 ? 1 : 0, t)
   const wrist = { ...pose, recent, leap, idle, wide }
+  // The recorded forearms were narrower than ours. Turn the hand a little towards the forearm.
+  wrist.yaw += 0.05
   const origin = wrist.position
   const q = new Quaternion().setFromEuler(new Euler(wrist.pitch, wrist.yaw, wrist.roll, 'YXZ'))
   const pads = place(pose.tips, origin, q)
@@ -888,10 +890,10 @@ export class HandPose {
       for (let i = 0; i < 16; i++) this.bones[i].elements[13] -= amount
     }
     // The forearm comes in from outside. Near the middle of the keyboard the elbow sits about
-    // 70 mm wider than the wrist, so the forearm meets the hand at 10 to 20 degrees and the
+    // 100 mm wider than the wrist, so the forearm runs out at 15 to 22 degrees and the
     // wrist bends to keep the hand square to the keys. As the hand reaches out, the elbow falls
     // in line behind it. The elbow hangs a little below the level of the keys.
-    const elbowX = limit(88 + 0.7 * origin.x + 0.4 * lean * side, origin.x - 60, origin.x + 130)
+    const elbowX = limit(132 + 0.7 * origin.x + 0.4 * lean * side, origin.x - 40, origin.x + 140)
     const elbowY = 10 + (origin.y - 53) * 0.37 + 4.1 * Math.sin(t * 1.52 + side)
     const dx = origin.x - elbowX
     const dy = origin.y - elbowY

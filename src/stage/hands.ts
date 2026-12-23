@@ -485,8 +485,8 @@ export async function createHands(): Promise<Hands> {
       const bow = 0.013 * Math.sin(t * 1.58) + 0.008 * Math.cos(t * 2.34)
       const backZ = -3.5 * Math.cos(t * 1.97) + 190 * bow
       const z = 470 + backZ + 272 * bow
-      leftShoulder.set(-205 + performer.lean * 0.83, 300 + performer.lean * 0.17, z)
-      rightShoulder.set(205 + performer.lean * 0.83, 300 - performer.lean * 0.17, z)
+      leftShoulder.set(-235 + performer.lean * 0.83, 300 + performer.lean * 0.17, z)
+      rightShoulder.set(235 + performer.lean * 0.83, 300 - performer.lean * 0.17, z)
       left.update(performer.left, leftShoulder, t)
       right.update(performer.right, rightShoulder, t)
     },

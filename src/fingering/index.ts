@@ -187,6 +187,39 @@ export function assign(hand: Hand, parts: Part[], other: Part[], printed?: Print
   )
 }
 
+/**
+ * Before a leap the engine lifts a finger after as little as 36 ms, and leaves the sound to the
+ * pedal. A pianist rests on the key first. Hold it for up to 40% of the time to the next attack
+ * of the hand, or less when the hand has far to go.
+ */
+function rest(notes: PlayedNote[]) {
+  const fingers = new Map<string, number>()
+  const struck = new Map<number, number>()
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const note = notes[i]
+    // The nearest attack that is not part of the same chord.
+    let after: PlayedNote | undefined
+    for (let k = i + 1; k < notes.length; k++) {
+      if (notes[k].hand !== note.hand || notes[k].time <= note.time + 0.02) continue
+      after = notes[k]
+      break
+    }
+    const finger = note.hand + note.finger
+    const far = after ? Math.abs(after.pitch - note.pitch) : 0
+    const share = far > 24 ? 0.15 : far > 12 ? 0.3 : 0.4
+    const hold = Math.min(
+      note.duration,
+      0.12,
+      ((after?.time ?? Infinity) - note.time) * share,
+      ((fingers.get(finger) ?? Infinity) - note.time) * 0.3,
+      (struck.get(note.pitch) ?? Infinity) - note.time - 0.05,
+    )
+    note.release = Math.max(note.release, note.time + hold)
+    fingers.set(finger, note.time)
+    struck.set(note.pitch, note.time)
+  }
+}
+
 /** Give each note a hand and a finger. */
 export function planPerformance(
   notes: readonly Note[],
@@ -200,6 +233,7 @@ export function planPerformance(
     .concat(assign('right', right, left, printed))
     .sort(byTime)
   prepareReleases(played, pedals)
+  rest(played)
   const ids = new Set(played.map((note) => note.id))
   return { notes: played, unplayed: notes.filter((note) => !ids.has(note.id)) }
 }
