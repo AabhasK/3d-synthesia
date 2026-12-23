@@ -1,0 +1,38 @@
+# Piano Visualizer
+
+Pick a classical piece, or drop in any MIDI file, and watch two hands play it on a piano in your browser.
+Notes fall onto a full 88-key keyboard, and you can change the clothes, the lighting, the note colours and the camera.
+
+> Early development. The hands and the lighting still change often.
+
+## Run it
+
+You need Node.js 22.12 or later, pnpm 10 and a browser with WebGL 2.
+
+```sh
+git clone --recurse-submodules <this repository>
+cd piano-visualizer
+pnpm install
+pnpm dev
+```
+
+If you cloned without submodules, run `git submodule update --init --depth 1`. The engine holds the piano recordings, so it is about 300 MB.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm dev` | Start the development server |
+| `pnpm check` | Check the types |
+| `pnpm build` | Check the types and build into `dist/` |
+
+## How it is made
+
+- `engine/` is [OpenPiano](https://github.com/qiao/openpiano), unmodified and pinned to a commit. It reads MIDI, chooses the fingering, moves the hands and plays the sound.
+- `src/stage/` draws the picture with three.js: piano, falling notes, sparks, hands, clothes, lights and cameras.
+- `src/contract.ts` is the interface between the picture and the rest of the app.
+- The rest of `src/` is the song list, the controls and the player.
+
+MIDI files that you open stay on your device.
+
+## Credits and license
+
+The code is under the [MIT license](LICENSE). The recordings, MIDI files and hand mesh have their own licenses and authors, listed in [CREDITS.md](CREDITS.md).
