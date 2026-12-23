@@ -20,9 +20,11 @@ import numpy as np
 TEX = 2048
 MARGIN = 6
 QUALITY = 88
-BAKE_SAMPLES = {'color': 8, 'roughness': 8, 'normal': 16}
+BAKE_SAMPLES = {'color': 4, 'roughness': 4, 'normal': 12}
 PREVIEW_SAMPLES = 64
 PREVIEW_SIZE = 900
+UNWRAP_ITERATIONS = 4
+BUDGET_S = 180
 
 # Bone rest points from art/performer/rig.py (`chain`), knuckle first, pad centre last.
 # hand.dat holds the positions after rig.py multiplied them by SCALE.
@@ -35,20 +37,24 @@ CHAIN = np.array([
     [[31.3, -4.5, -90.8], [43.8, -10.9, -128.7], [48.3, -15.9, -145.7], [50.6, -19.4, -159.3]],
 ], dtype=float)
 
-# Linear albedo values. BASE is a light-medium warm tan (about sRGB 188 149 124).
-BASE = (0.50, 0.30, 0.20)
-PALM = (0.60, 0.37, 0.28)
-FLUSH = (0.55, 0.20, 0.14)
-PALE = (0.60, 0.42, 0.31)
+# Linear albedo values. BASE is a medium warm tan (about sRGB 178 139 115).
+BASE = (0.45, 0.26, 0.17)
+PALM = (0.55, 0.33, 0.25)
+FLUSH = (0.58, 0.23, 0.17)
+SALLOW = (0.47, 0.31, 0.17)
+PALE = (0.52, 0.34, 0.25)
 VEIN = (0.24, 0.30, 0.30)
-FRECKLE = (0.30, 0.16, 0.09)
-CUTICLE = (0.50, 0.24, 0.18)
-NAIL_BED = (0.62, 0.34, 0.31)
-LUNULA = (0.78, 0.62, 0.56)
-FREE_EDGE = (0.85, 0.80, 0.70)
+FRECKLE = (0.31, 0.16, 0.10)
+CUTICLE = (0.50, 0.23, 0.18)
+NAIL_BED = (0.58, 0.31, 0.27)
+LUNULA = (0.66, 0.50, 0.45)
+FREE_EDGE = (0.74, 0.68, 0.58)
 
-ATTRS = ('sk_nail', 'sk_vein', 'sk_back', 'sk_flush', 'sk_pale', 'sk_tip', 'cr_a_d', 'cr_a_m',
-         'cr_b_d', 'cr_b_m', 'cr_c_d', 'cr_c_m', 'nail_t', 'nail_s')
+# Visible lunula length per digit in mm, thumb first; its strength scales with it.
+LUNULA_MM = (3.2, 1.6, 1.3, 1.0, .6)
+
+ATTRS = ('sk_nail', 'sk_vein', 'sk_back', 'sk_flush', 'sk_pale', 'sk_tip', 'sk_dors', 'cr_a_d',
+         'cr_a_m', 'cr_b_d', 'cr_b_m', 'cr_c_d', 'cr_c_m', 'nail_t', 'nail_d', 'nail_s', 'nail_l')
 
 T0 = time.time()
 
@@ -128,7 +134,15 @@ def features(pos, nor, skin):
     def dist(p):
         return np.linalg.norm(pos - p, axis=1)
 
-    knuckle = sum(gauss(dist(C[i, 0]), 12) for i in range(1, 5)) + .8 * gauss(dist(C[0, 1]), 10)
+    def spot(centre, facing, width):
+        # A patch on the skin above a joint: lateral distance from the joint, limited to the
+        # side that faces `facing`, so neighbouring knuckles stay separate.
+        delta = pos - centre
+        h = delta @ facing
+        lateral = np.linalg.norm(delta - h[:, None] * facing, axis=1)
+        return gauss(lateral, width) * ramp(h / 6) * ramp((nor @ facing - .2) / .4)
+
+    knuckle = sum(spot(C[i, 0], up, 7) for i in range(1, 5)) + .8 * spot(C[0, 1], dn[0], 7)
     fjoint = sum(gauss(dist(C[i, 1]), 9) + .8 * gauss(dist(C[i, 2]), 8) for i in range(1, 5))
     fjoint = fjoint + gauss(dist(C[0, 2]), 8)
     tip = sum(gauss(dist(C[i, 3] + 3 * axis[i, 2]), 10) for i in range(5))
@@ -137,7 +151,7 @@ def features(pos, nor, skin):
     region = ramp((z + 95) / 15) * ramp((15 - z) / 25) * (1 - infinger)
     side = ramp((np.abs(nor[:, 0]) - .35) / .4) * region
     palm = ramp((-nor[:, 1] - .1) / .5) * region
-    flush = .55 * knuckle * back + .5 * fjoint + .65 * tip + .45 * side + .25 * palm
+    flush = .5 * knuckle + .5 * fjoint + .65 * tip + .45 * side + .25 * palm
 
     # Extensor tendons, the same paths rig.py raises in the geometry.
     v0 = pos / SCALE
@@ -172,8 +186,11 @@ def features(pos, nor, skin):
     cr_b = crease_set([(i, 2, .6) for i in range(1, 5)] + [(0, 2, .85)], 12, 0, 12)
     cr_c = crease_set([(i, 0, .35) for i in range(1, 5)], 16, 6, 18)
 
-    nail_t = np.full(n, -.5)
+    # Nail coordinates in mm: from the proximal end, to the distal end, and the lunula length.
+    nail_t = np.full(n, -5.)
+    nail_d = np.full(n, 30.)
     nail_s = np.zeros(n)
+    nail_l = np.zeros(n)
     for i in range(5):
         region_i = (near == i) & (dtip[:, i] < 28)
         core = region_i & (nail > .5)
@@ -186,8 +203,10 @@ def features(pos, nor, skin):
         t0, t1 = proj[core].min(), proj[core].max()
         mid = .5 * (lat[core].min() + lat[core].max())
         half = max(.5 * (lat[core].max() - lat[core].min()), 1e-3)
-        nail_t[region_i] = np.clip((proj[region_i] - t0) / max(t1 - t0, 1e-3), -.5, 1.5)
+        nail_t[region_i] = np.clip(proj[region_i] - t0, -5, 30)
+        nail_d[region_i] = np.clip(t1 - proj[region_i], -5, 30)
         nail_s[region_i] = np.clip((lat[region_i] - mid) / half, -1.5, 1.5)
+        nail_l[region_i] = LUNULA_MM[i]
 
     attrs = {
         'sk_nail': nail, 'sk_vein': vein, 'sk_back': back,
@@ -195,6 +214,7 @@ def features(pos, nor, skin):
         'sk_tip': np.clip(tip, 0, 1),
         'cr_a_d': cr_a[0], 'cr_a_m': cr_a[1], 'cr_b_d': cr_b[0], 'cr_b_m': cr_b[1],
         'cr_c_d': cr_c[0], 'cr_c_m': cr_c[1], 'nail_t': nail_t, 'nail_s': nail_s,
+        'nail_d': nail_d, 'nail_l': nail_l, 'sk_dors': ramp((score + .2) / .5),
     }
     return attrs, score
 
@@ -334,11 +354,15 @@ def unwrap(obj):
     scene.tool_settings.use_uv_select_sync = True
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
+    # Minimum stretch converges well within a few iterations on two islands; the default ten
+    # take most of the run time.
     used, _ = call_first(bpy.ops.uv.unwrap, [
+        dict(method='MINIMUM_STRETCH', fill_holes=True, correct_aspect=True, margin=0.0,
+             iterations=UNWRAP_ITERATIONS),
         dict(method='MINIMUM_STRETCH', fill_holes=True, correct_aspect=True, margin=0.0),
         dict(method='ANGLE_BASED', fill_holes=True, correct_aspect=True, margin=0.0),
     ])
-    log(f'unwrap: {used["method"]}')
+    log(f'unwrap: {used["method"]}, {used.get("iterations", "default")} iterations')
     bpy.ops.uv.average_islands_scale()
     frac = MARGIN / TEX
     call_first(bpy.ops.uv.pack_islands, [
@@ -508,7 +532,7 @@ def skin_material():
     co = G.new('ShaderNodeTexCoord').outputs['Object']
     A = {k: G.attr(k) for k in ATTRS}
     back = A['sk_back']
-    nailm = G.smooth(A['sk_nail'], .35, .65)
+    nailm = G.mul(G.smooth(A['sk_nail'], .35, .65), G.smooth(A['nail_d'], -.45, -.25))
     skin = G.sub(1.0, nailm)
 
     def cen(s):
@@ -540,64 +564,97 @@ def skin_material():
     micro = G.add(furrows(.68, .42), furrows(-.62, .38))
     micro = G.clamp(G.mad(micro, .5, G.mul(net, .45)))
 
-    # Transverse joint creases: several fine folds on the back, one or two deep lines on the
-    # palm side. The masks carry the per-joint strength.
-    wob = G.mul(cen(fine[2]), 2.0)
+    # Pores: shallow pits about 1 mm apart with random depth, fewer on the palm side.
+    dors = A['sk_dors']
+    pore = G.new('ShaderNodeTexVoronoi', voronoi_dimensions='3D', feature='F1')
+    G.put(pore.inputs['Vector'], co)
+    pore.inputs['Scale'].default_value = .9
+    pores = G.mul(G.sub(1.0, G.smooth(pore.outputs['Distance'], .08, .26)),
+                  G.channels(pore.outputs['Color'])[0])
+    pores = G.mul(pores, G.mad(dors, .6, .4))
 
-    def crease(d_name, m_name, palm_offset):
+    # Transverse joint wrinkles. On the back of a joint: a group of folds `pitch` mm apart
+    # whose envelope leaves about `count` visible, wavy along their length, unevenly spaced
+    # and broken into pieces of different length. On the flexion side: one deep line and a
+    # fainter second one. The masks carry the per-joint strength.
+    wob = G.mad(cen(mid[0]), 1.0, G.mul(cen(fine[2]), .7))
+    warp = G.mad(cen(fine[0]), .5, 1.0)
+    breaks = G.mad(G.smooth(fine[1], .3, .62), .75, .25)
+
+    def crease(d_name, m_name, pitch, count, palm_offset):
         d = A[d_name]
-        dw = G.add(d, wob)
-        wave = G.mad(G.math('COSINE', G.mul(dw, 2 * math.pi / 1.3)), .5, .5)
-        dorsal = G.mad(G.math('POWER', wave, 10.0), G.gauss(d, 3.8), G.mul(G.gauss(dw, .45), .6))
-        palmar = G.add(G.gauss(G.sub(dw, palm_offset), .32),
-                       G.mul(G.gauss(G.sub(dw, palm_offset + 1.5), .28), .6))
-        return G.mul(G.lerp(palmar, dorsal, back), A[m_name])
+        dw = G.mad(d, warp, wob)
+        wave = G.mad(G.math('COSINE', G.mul(dw, 2 * math.pi / pitch)), .5, .5)
+        dorsal = G.mul(G.math('POWER', wave, 4.0), G.gauss(d, .5 * pitch * count))
+        dorsal = G.mul(dorsal, breaks)
+        palmar = G.add(G.gauss(G.sub(dw, palm_offset), .35),
+                       G.mul(G.gauss(G.sub(dw, palm_offset + 1.6), .3), .5))
+        return G.mul(G.lerp(palmar, dorsal, dors), A[m_name])
 
-    creases = G.add(crease('cr_a_d', 'cr_a_m', 0.0), crease('cr_b_d', 'cr_b_m', 0.0))
-    creases = G.mul(G.clamp(G.add(creases, crease('cr_c_d', 'cr_c_m', 16.0))), skin)
+    creases = G.add(crease('cr_a_d', 'cr_a_m', 1.2, 4.0, 0.0),
+                    crease('cr_b_d', 'cr_b_m', 1.0, 2.4, 0.0))
+    creases = G.add(creases, crease('cr_c_d', 'cr_c_m', 1.4, 3.0, 16.0))
+    creases = G.mul(G.clamp(creases), skin)
+
+    # Nail. nailm is the plate from the vertex mask; the free edge is a band from 0.3 mm
+    # past the end of the plate to 0.6 mm inside it, which also extends the plate there.
+    t, s, nd, nl = A['nail_t'], A['nail_s'], A['nail_d'], A['nail_l']
+    free = G.mul(G.smooth(nd, -.4, -.15), G.sub(1.0, G.smooth(nd, .45, .75)))
+    nailc = G.math('MAXIMUM', nailm, G.mul(free, G.smooth(A['sk_nail'], .08, .25)))
+    # The skin fold around the root and sides of the plate, but not at the tip.
+    fold_mask = G.mul(G.smooth(nd, .3, 1.5), G.sub(1.0, nailc))
+    fold = G.mul(G.gauss(G.sub(A['sk_nail'], .3), .13), fold_mask)
+    groove = G.mul(G.gauss(G.sub(A['sk_nail'], .47), .07), G.smooth(nd, .3, 1.5))
 
     # Height in mm; the nail plate sits slightly proud and is smooth.
-    height = G.mad(micro, -.03, G.mad(creases, -.13, G.mul(cen(fine[0]), .02)))
-    height = G.mad(height, skin, G.mul(nailm, .06))
+    height = G.mad(micro, -.04, G.mad(creases, -.09, G.mul(cen(fine[0]), .02)))
+    height = G.mad(pores, -.018, height)
+    height = G.mad(height, skin, G.mul(nailc, .06))
+    height = G.mad(fold, .05, G.mad(groove, -.03, height))
     bump = G.new('ShaderNodeBump')
     G.set_inputs(bump, {'Strength': 1.0, 'Distance': 1.0, 'Height': height})
 
-    # Freckles: a few cells of a 4.5 mm Voronoi lattice, thinned by the large noise.
+    # Freckles: faint spots in some cells of a 4.5 mm Voronoi lattice, thinned by the large
+    # noise, on the back of the hand and fingers.
     spots = G.new('ShaderNodeTexVoronoi', voronoi_dimensions='3D', feature='F1')
     G.put(spots.inputs['Vector'], co)
     spots.inputs['Scale'].default_value = .22
     sr, sg, _ = G.channels(spots.outputs['Color'])
-    freckle = G.mul(G.sub(1.0, G.smooth(spots.outputs['Distance'], .05, .15)),
-                    G.smooth(sr, .8, .86))
-    freckle = G.mul(freckle, G.smooth(big[2], .45, .65))
-    freckle = G.mul(G.mul(freckle, G.mad(sg, .35, .25)), G.mul(back, skin))
+    freckle = G.mul(G.sub(1.0, G.smooth(spots.outputs['Distance'], .06, .2)),
+                    G.smooth(sr, .62, .7))
+    freckle = G.mul(freckle, G.smooth(big[2], .4, .6))
+    freckle = G.mul(G.mul(freckle, G.mad(sg, .2, .12)), G.mul(dors, skin))
 
     c = G.blend(BASE, PALM, G.mul(G.sub(1.0, back), .45))
-    flush = G.mad(A['sk_flush'], .6, G.mad(red_m, .7, G.mad(creases, .15, .08)))
+    c = G.blend(c, SALLOW, G.mul(G.smooth(big[2], .55, .8), .35))
+    flush = G.mad(A['sk_flush'], .55, G.mad(red_m, .8, G.mad(creases, .04, .1)))
     c = G.blend(c, FLUSH, G.clamp(flush))
-    c = G.blend(c, PALE, G.mul(A['sk_pale'], .4))
+    c = G.blend(c, PALE, G.mul(A['sk_pale'], .1))
     vein = G.mul(G.mul(A['sk_vein'], back), G.mad(G.smooth(mid[2], .38, .62), .22, .1))
     c = G.blend(c, VEIN, vein)
     c = G.blend(c, G.mad(lum_m, .55, 1.0), 1.0, 'MULTIPLY')
     c = G.blend(c, FRECKLE, freckle)
-    c = G.blend(c, G.sub(1.0, G.mul(creases, .2)), 1.0, 'MULTIPLY')
+    c = G.blend(c, G.sub(1.0, G.mul(creases, .06)), 1.0, 'MULTIPLY')
     rim = G.mul(G.smooth(A['sk_nail'], .12, .4), G.sub(1.0, G.smooth(A['sk_nail'], .45, .7)))
-    c = G.blend(c, CUTICLE, G.mul(rim, .45))
+    c = G.blend(c, CUTICLE, G.mul(G.mul(rim, .35), G.smooth(nd, .3, 1.5)))
 
-    # Nail: half-moon lunula at the base, pink bed, white free edge.
-    t, s = A['nail_t'], A['nail_s']
-    lunula = G.sub(1.0, G.smooth(G.mad(G.mul(s, s), .17, t), .13, .2))
-    free = G.smooth(t, .86, .93)
-    nail = G.blend(G.blend(NAIL_BED, LUNULA, G.mul(lunula, .85)), FREE_EDGE, free)
-    color = G.blend(c, nail, nailm)
+    # The plate shows the skin under it, a little pinker. The lunula is a soft arc whose
+    # length and strength come from nail_l, so it is clear only on the thumb. The free edge
+    # is a translucent off-white.
+    bed = G.blend(c, NAIL_BED, .6)
+    arc = G.math('DIVIDE', G.mad(G.mul(s, s), G.mul(nl, .5), t), G.add(nl, .05))
+    lunula = G.mul(G.sub(1.0, G.smooth(arc, .4, 1.0)), G.mul(nl, .1))
+    nail = G.blend(bed, LUNULA, lunula)
+    nail = G.blend(nail, FREE_EDGE, G.mul(free, .8))
+    color = G.blend(c, nail, nailc)
 
     r = G.add(.46, G.mul(G.sub(1.0, back), .07))
     r = G.mad(micro, .08, r)
     r = G.mad(creases, .10, r)
     r = G.mad(lum_m, .15, r)
     r = G.mad(A['sk_tip'], -.06, r)
-    rn = G.mad(free, .15, G.mad(cen(fine[1]), .1, .15))
-    rough = G.clamp(G.lerp(r, rn, nailm))
+    rn = G.mad(free, .15, G.mad(cen(fine[1]), .1, .18))
+    rough = G.clamp(G.lerp(r, rn, nailc))
 
     bsdf = G.new('ShaderNodeBsdfPrincipled')
     G.set_inputs(bsdf, {'Base Color': color, 'Roughness': rough, 'Normal': bump.outputs['Normal']})
@@ -793,7 +850,7 @@ def main():
 
     render_preview(scene, obj, images, os.path.join(folder, 'preview.png'))
     total = time.time() - T0
-    log(f'done in {total:.0f}s' + (' (over the 5 minute budget)' if total > 300 else ''))
+    log(f'done in {total:.0f}s' + (f' (over the {BUDGET_S} s budget)' if total > BUDGET_S else ''))
 
 
 if __name__ == '__main__':

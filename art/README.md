@@ -1,7 +1,7 @@
 # Hand skin bake
 
 Run from this folder: `blender --background --factory-startup --python skin.py -- ../engine/public/stage/hand.dat <out>` (add `--cpu` to skip the oneAPI GPU attempt).
-It needs Blender 5.x with Cycles and nothing beyond bpy and numpy. It prints progress, exits non-zero on error and takes about 1 to 3 minutes on a laptop CPU.
+It needs Blender 5.x with Cycles and nothing beyond bpy and numpy. It prints progress, exits non-zero on error and took about 1 minute on an integrated GPU.
 The script cuts a seam along the sides of the hand and fingers, unwraps the back and the palm as two low-stretch islands with a 6 px margin, and bakes procedural Cycles skin.
 `hand-uv.bin` (gzip): uint32 vertex count, uint32 index count, uint16 source vertex per vertex, float32 uv pairs, uint16 indices. Seam vertices are duplicated.
 The float32 block starts at byte 8 + 2 * count. When count is odd it is not 4-byte aligned, so copy it before making a Float32Array.
