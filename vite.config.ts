@@ -7,6 +7,7 @@ export default defineConfig({
   root: import.meta.dirname,
   publicDir: resolve(engine, 'public'),
   server: { fs: { allow: [import.meta.dirname] } },
+  optimizeDeps: { entries: ['index.html'] },
   build: { copyPublicDir: false, license: { fileName: 'third-party.md' } },
   plugins: [
     {

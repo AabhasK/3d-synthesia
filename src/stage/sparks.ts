@@ -84,9 +84,9 @@ void main() {
   float fadeOut = 1.0 - smoothstep(fadeStart, 1.0, k);
   float flicker = 0.5 + 0.5 * sin(age * (14.0 + seed * 22.0) + seed * 40.0);
   float twinkle = 0.45 + 0.55 * flicker * flicker;
-  vec3 hot = mix(aTint, vec3(1.0, 0.9, 0.75), 0.25) * 2.4;
-  vec3 ember = vec3(0.8, 0.1, 0.02) * 1.1;
-  vec3 col = mix(hot, ember, smoothstep(0.0, 0.5, k));
+  vec3 hot = mix(aTint, vec3(1.0, 0.62, 0.25), 0.55) * 2.0;
+  vec3 ember = vec3(1.0, 0.38, 0.07) * 1.1;
+  vec3 col = mix(hot, ember, smoothstep(0.0, 0.35, k));
   // Keep the energy of a spark the same when a high pixel ratio makes it bigger.
   vColor = col * fadeIn * fadeOut * twinkle * (2.25 / max(size * size, 2.25));
 }
@@ -158,17 +158,21 @@ export function createSparks(pool = 4000): Sparks {
     object: points,
 
     emit(x, r, g, b, count, energy) {
-      const boost = 0.9 + 0.15 * energy
-      // Spread a burst over a few frames, so it leaves the lip as a stream and not as one clump.
-      const spread = count > 1 ? 0.18 : 0.016
+      const boost = 0.85 + 0.2 * energy
+      const burst = count > 1
+      // Spread a burst over half a second and a key width, so it rises as a loose column and
+      // not as one clump.
+      const spread = burst ? 0.5 : 0.016
+      const width = burst ? 12 : 9
       for (let c = 0; c < count; c++) {
         if (pending === 0) pendingStart = head
         const o = head * STRIDE
-        const life = 1 + Math.random() * 1.4
-        const launch = (40 + Math.random() * 90) * boost
-        // Reach is the launch distance plus the buoyant climb: about 60 to 110 mm.
-        const reach = (60 + Math.random() * 50) * boost
-        data[o] = x + (Math.random() - 0.5) * 6
+        const life = 1.2 + Math.random() * 1.6
+        const launch = (25 + Math.random() * 70) * boost
+        // Reach is the launch distance plus the buoyant climb, spread evenly up to about 90 mm,
+        // so the column is filled from the lip up.
+        const reach = (20 + Math.random() * 70) * boost
+        data[o] = x + (Math.random() - 0.5) * width
         data[o + 1] = Math.random() * 1.5
         data[o + 2] = 0.5 + Math.random() * 2
         data[o + 3] = clock + Math.random() * spread
@@ -176,9 +180,9 @@ export function createSparks(pool = 4000): Sparks {
         data[o + 5] = Math.random()
         data[o + 6] = 0.9 + Math.random() * 0.4
         data[o + 7] = launch
-        data[o + 8] = Math.max(5, reach - launch * TAU) / life
-        data[o + 9] = (Math.random() - 0.5) * 0.5
-        data[o + 10] = 1.5 + Math.random() * 2.5
+        data[o + 8] = Math.max(4, reach - launch * TAU) / life
+        data[o + 9] = (Math.random() - 0.5) * 0.7
+        data[o + 10] = 1 + Math.random() * 2
         data[o + 11] = r
         data[o + 12] = g
         data[o + 13] = b

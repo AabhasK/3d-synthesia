@@ -44,7 +44,7 @@ const STAR_TIME = 0.4
 /** A jump in score time longer than this is a seek, and emits no bursts. */
 const SEEK = 0.5
 /** Sparks per second from a held key, at middle velocity. */
-const TRICKLE = 30
+const TRICKLE = 55
 const SPARK_POOL = 8000
 
 const LIGHTS = 6
@@ -209,39 +209,34 @@ void main() {
   float r = length(q);
   float edge = 1.0 - smoothstep(0.7 * SIZE, SIZE, r);
 
-  // A white-hot ellipse on the lip: it runs past white over about 22 by 7 mm.
-  vec2 e = a / vec2(7.0, 2.2);
+  // A small round core that runs past white, inside a soft round bloom and a wide faint halo.
+  vec2 e = a / vec2(3.2, 2.6);
   float core = exp(-dot(e, e));
-  vec2 s = a / vec2(20.0, 0.8);
-  float streak = exp(-dot(s, s));
-  // A warm halo about 100 mm across, with a brighter inner part.
-  float halo = exp(-r / 17.0) * 0.3 + exp(-r / 4.0) * 0.5;
+  float bloom = exp(-r * r / 70.0);
+  float halo = exp(-r / 15.0);
 
-  // Thin rays that fan upwards and outwards from the lip, only after a new attack. No branch, so
-  // fwidth stays defined; angles below the lip fall outside the fan.
+  // A few thin, long, faint rays all round, only after a new attack. The ray index wraps at the
+  // seam of atan, so the rays have no break there; no branch, so fwidth stays defined.
   float rays = 0.0;
   {
-    const float lo = 0.3;
-    const float span = 3.14159265 - 2.0 * lo;
-    const float n = 7.0;
-    float t = (atan(a.y, a.x) - lo) / span * n;
-    float k = floor(t);
-    float h = fract(sin((k + seed * 13.0) * 78.233) * 43758.5453);
-    float across = abs(t - (k + 0.5 + (h - 0.5) * 0.5)) * span / n * r;
+    const float n = 6.0;
+    float t = atan(a.y, a.x) / 6.2831853 * n + seed * 3.0;
+    float k = floor(t + 0.5);
+    float h = fract(sin(mod(k, n) * 78.233 + seed * 91.7) * 43758.5453);
+    float across = abs(t - k) * 6.2831853 / n * r;
     // Widen rays that would be thinner than a pixel, and dim them to match.
     float w = max(0.35, fwidth(across));
     float x = across / w;
-    float inside = step(0.0, t) * step(t, n);
-    rays = exp(-x * x) * (0.35 / w) * exp(-r / (22.0 + 30.0 * h)) * smoothstep(3.0, 10.0, r)
-      * inside * (0.4 + 0.6 * h);
+    rays = exp(-x * x) * (0.3 / w) * exp(-r / (18.0 + 40.0 * h)) * smoothstep(2.0, 8.0, r)
+      * (0.3 + 0.7 * h);
   }
 
+  // A held note keeps only a dimmer warm spot; the white heat belongs to the attack.
   vec3 white = vec3(1.0, 0.97, 0.92);
   vec3 warm = mix(vTint, vec3(1.0, 0.55, 0.2), 0.45);
-  vec3 col = warm * halo * level
-    + vTint * rays * star * 0.8
-    + mix(vTint, white, 0.7) * streak * level * 1.2
-    + white * core * level * 6.0;
+  vec3 col = warm * (halo * 0.25 + bloom * 0.9) * level
+    + mix(vTint, white, 0.6) * rays * star
+    + mix(warm, white, star) * core * (level * 1.5 + star * 6.0);
   gl_FragColor = vec4(col * edge, 1.0);
 }
 `
@@ -519,7 +514,7 @@ export function createNotes(): Notes {
 
         const c = hand[i] ? right[0] : left[0]
         if (bursts && time > lastT && time <= t) {
-          sparks.emit(KEY_X[k], c.r, c.g, c.b, Math.round(40 + 60 * vel), vel)
+          sparks.emit(KEY_X[k], c.r, c.g, c.b, Math.round(60 + 80 * vel), vel)
         }
         if (playing && age >= 0 && t < stop) {
           trickle[k] += dt * TRICKLE * (0.5 + vel)

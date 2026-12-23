@@ -83,6 +83,7 @@ dqSkin(transformed, skinDir);
 
 const skinPars = /* glsl */ `
 uniform float uCover;
+uniform float uWrist;
 varying vec3 vRest;
 varying vec4 vBio;
 varying vec2 vTip;
@@ -127,20 +128,26 @@ float skinFold = detailNoise(vRest * vec3(.14, .26, .66) + skinMottle * .6);
 float skinFine = 1. - smoothstep(.3, .9, skinFoot * .85);
 float skinCrease = (1. - smoothstep(0., .24, abs(skinFold - .5) * 2.))
   * smoothstep(.15, .7, skinJoint) * (1. - smoothstep(.5, 1.6, skinFoot * .66));
-#ifndef USE_MAP
-// A warm tan. The knuckles and joints are darker and redder, where the skin is thin and creased.
-vec3 skinTone = mix(vec3(.43, .23, .135), vec3(.57, .33, .2), .6 * skinBlotch + .4 * skinMottle);
+// A warm tan with a little rose in it. The knuckles and joints are darker and redder, where the
+// skin is thin and creased.
+vec3 skinTone = mix(vec3(.42, .2, .15), vec3(.55, .29, .22), .6 * skinBlotch + .4 * skinMottle);
 float skinFlush = clamp(
   .35 * skinJoint + .7 * skinTip + .3 * (skinMottle - .5) + .12 * (1. - skinBack), 0., 1.);
-skinTone *= mix(vec3(1.), vec3(1.04, .8, .74), skinFlush);
-skinTone *= mix(vec3(1.), vec3(.84, .64, .56), smoothstep(.1, .8, skinJoint) * skinBack);
+skinTone *= mix(vec3(1.), vec3(1.04, .78, .76), skinFlush);
+skinTone *= mix(vec3(1.), vec3(.84, .62, .58), smoothstep(.1, .8, skinJoint) * skinBack);
 skinTone *= mix(vec3(1.), vec3(.8, .84, .96), .8 * skinVein * skinBack);
 skinTone *= 1. - .2 * skinCrease;
 skinTone *= 1. + .1 * (skinFleck - .5) * skinFine;
 // A nail is paler than the skin around it, with a white free edge.
-vec3 skinNailTone = mix(vec3(.66, .45, .38), vec3(.84, .76, .66), smoothstep(.68, .92, vTip.y));
+vec3 skinNailTone = mix(vec3(.66, .43, .4), vec3(.84, .76, .7), smoothstep(.68, .92, vTip.y));
 skinTone = mix(skinTone, skinNailTone, skinNail);
 skinTone *= 1. - .22 * skinCuticle;
+#ifdef USE_MAP
+// The forearm has no texture coordinates and keeps the procedural tone. The map fades into it
+// before the open end of the hand mesh, so the join shows no change of colour.
+diffuseColor.rgb = mix(diffuseColor.rgb, skinTone,
+  smoothstep(uWrist - 30., uWrist - 4., vRest.z));
+#else
 diffuseColor.rgb *= skinTone;
 #endif
 skinThin = max(vTip.x, .8 * (1. - smoothstep(-110., -70., vRest.z))) * (1. - .6 * skinNail);
@@ -169,11 +176,13 @@ skinHeight += .5 * skinTendons(vRest) * skinBack + .38 * skinVein;
 normal = detailRelief(-vViewPosition, normal, skinHeight);
 `
 
-// The light of a sounding key scatters through the edges of the fingers above it.
+// The light of a sounding key scatters inside the flesh of the finger above it. It is strongest
+// in the tip and where the finger is thin at its sides, and dies out before the middle joint.
 const skinGlow = /* glsl */ `
 float skinRim = 1. - abs(dot(normal, normalize(vViewPosition)));
-totalEmissiveRadiance += vec3(.62, .085, .022) * vGlow
-  * (.15 + .85 * skinRim * skinRim) * (1. - .6 * skinNail);
+float skinReach = smoothstep(.15, .95, vTip.x);
+totalEmissiveRadiance += vec3(.55, .06, .03) * vGlow * skinReach * skinReach
+  * (.3 + .7 * skinRim * skinRim) * (1. - .7 * skinNail);
 `
 
 // Red light travels furthest under the skin, so it wraps further past the terminator. Light from
@@ -187,29 +196,30 @@ void RE_Direct_Skin(const in IncidentLight directLight, const in vec3 geometryPo
     geometryClearcoatNormal, material, reflectedLight);
   float nl = dot(geometryNormal, directLight.direction);
   // A narrow wrap keeps the terminator soft and red without flattening the form.
-  vec3 wrap = mix(vec3(.32, .14, .07), vec3(.04), skinNail);
+  vec3 wrap = mix(vec3(.32, .12, .09), vec3(.04), skinNail);
   vec3 soft = clamp((vec3(nl) + wrap) / (1. + wrap), 0., 1.);
   reflectedLight.directDiffuse += .7 * max(soft - saturate(nl), 0.) * directLight.color
     * BRDF_Lambert(material.diffuseContribution);
   vec3 bent = normalize(directLight.direction + geometryNormal * .45);
   float through = pow(saturate(dot(geometryViewDir, -bent)), 3.) + .4 * saturate(-nl);
-  reflectedLight.directDiffuse += directLight.color * (through * skinThin) * vec3(.5, .12, .022);
+  reflectedLight.directDiffuse += directLight.color * (through * skinThin) * vec3(.5, .1, .045);
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Skin
 `
 
 // Fill light alone made the skin even and waxy. Less of it lets the key light model the form.
-// In dim light, as under the cool Concert key, the eye reads skin as a deep warm brown: light
+// In dim light, as under the cool Concert key, the eye reads skin as a deep red-brown: light
 // that went deep under the skin is redder and makes up more of what little comes back. Shift
-// the hue of dim diffuse light towards that brown at the same luminance.
+// the hue of dim diffuse light towards that brown at the same luminance. Green held high here
+// reads as olive.
 const skinAmbient = /* glsl */ `
 reflectedLight.indirectDiffuse *= .55;
 reflectedLight.indirectSpecular *= .8;
 vec3 skinLit = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
 float skinLum = dot(skinLit, vec3(.2126, .7152, .0722));
 float skinDim = (1. - smoothstep(.02, .14, skinLum)) * (1. - skinNail);
-vec3 skinBrown = skinLum * vec3(1.75, .82, .45);
+vec3 skinBrown = skinLum * vec3(2.1, .7, .6);
 vec3 skinShift = mix(vec3(1.), clamp(skinBrown / max(skinLit, vec3(1e-5)), 0., 4.), .75 * skinDim);
 reflectedLight.directDiffuse *= skinShift;
 reflectedLight.indirectDiffuse *= skinShift;
@@ -229,24 +239,28 @@ type Glow = IUniform<Float32Array>
 const after = (source: string, chunk: string, code: string) =>
   source.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`)
 
-function skinMaterial(bones: Bones, cover: Cover, glow: Glow) {
+const SKIN_ROUGHNESS = 0.52
+
+function skinMaterial(bones: Bones, cover: Cover, glow: Glow, wrist: number) {
   const material = new MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.52,
+    roughness: SKIN_ROUGHNESS,
     metalness: 0,
     ior: 1.4,
     sheen: 0.08,
     sheenRoughness: 0.6,
-    sheenColor: new Color(0.85, 0.66, 0.55),
+    sheenColor: new Color(0.85, 0.62, 0.58),
     // Masked to the nails in the shader.
     clearcoat: 1,
     clearcoatRoughness: 0.14,
     side: DoubleSide,
   })
+  const wristEnd = { value: wrist }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uBones = bones
     shader.uniforms.uCover = cover
     shader.uniforms.uGlow = glow
+    shader.uniforms.uWrist = wristEnd
     shader.vertexShader = after(shader.vertexShader, 'common', skinVertexPars)
       .replace('#include <beginnormal_vertex>', skinNormalVertex)
       .replace('#include <begin_vertex>', 'vec3 transformed = skinPos;')
@@ -268,6 +282,11 @@ export interface SkinMaps {
   map?: Texture | null
   normalMap?: Texture | null
   roughnessMap?: Texture | null
+  /**
+   * Gives a hand mesh the texture coordinates that the maps were made for. It returns false when
+   * the layout does not fit the mesh, which then keeps the procedural skin.
+   */
+  unwrap?: ((geometry: BufferGeometry) => boolean) | null
 }
 
 const skinMaps: SkinMaps = {}
@@ -275,6 +294,7 @@ const skinMaps: SkinMaps = {}
 const mappable = new Map<MeshPhysicalMaterial, BufferGeometry>()
 
 function useMaps(material: MeshPhysicalMaterial, geometry: BufferGeometry) {
+  if (!geometry.hasAttribute('uv') && skinMaps.unwrap) skinMaps.unwrap(geometry)
   // The maps need texture coordinates. Without them the procedural skin stays.
   const uv = geometry.hasAttribute('uv')
   const map = uv ? (skinMaps.map ?? null) : null
@@ -291,14 +311,17 @@ function useMaps(material: MeshPhysicalMaterial, geometry: BufferGeometry) {
   material.map = map
   material.normalMap = normalMap
   material.roughnessMap = roughnessMap
+  // The map holds the whole roughness; three.js multiplies it by the factor.
+  material.roughness = roughnessMap ? 1 : SKIN_ROUGHNESS
   material.needsUpdate = true
 }
 
 /**
- * Give the hands image textures, from `public/models/`. They apply to hands made before and
- * after the call, and only where the hand mesh has a `uv` attribute. Pass null to drop a map.
+ * Give the hands image textures. They apply to hands made before and after the call, and only
+ * where the hand mesh has, or `unwrap` gives it, a `uv` attribute. Pass null to drop a map.
  */
 export function applySkinMaps(maps: SkinMaps) {
+  if ('unwrap' in maps) skinMaps.unwrap = maps.unwrap
   if ('map' in maps) skinMaps.map = maps.map
   if ('normalMap' in maps) skinMaps.normalMap = maps.normalMap
   if ('roughnessMap' in maps) skinMaps.roughnessMap = maps.roughnessMap
@@ -352,7 +375,7 @@ function fingerGlow(pose: ArmPose, t: number, raw: Float32Array, out: Float32Arr
   // Light from one key also reaches the fingers beside it.
   for (let i = 0; i < 5; i++) {
     const side = Math.max(i > 0 ? raw[i - 1] : 0, i < 4 ? raw[i + 1] : 0)
-    out[i] = Math.max(raw[i], 0.35 * side)
+    out[i] = Math.max(raw[i], 0.15 * side)
   }
 }
 
@@ -376,8 +399,8 @@ function arm(
   const raw = new Float32Array(5)
   // The hand and the forearm share uniforms and, until maps arrive, one program. Only the hand
   // has texture coordinates, so only its material takes maps.
-  const skin = skinMaterial(uniform, cover, glow)
-  const armSkin = skinMaterial(uniform, cover, glow)
+  const skin = skinMaterial(uniform, cover, glow, shape.wristEnd)
+  const armSkin = skinMaterial(uniform, cover, glow, shape.wristEnd)
   mappable.set(skin, shape.geometry)
   useMaps(skin, shape.geometry)
   const depth = skinShadow(new MeshDepthMaterial(), uniform)

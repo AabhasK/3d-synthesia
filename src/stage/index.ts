@@ -10,6 +10,7 @@ import { createLights } from './lights'
 import { createNotes } from './notes'
 import { createPiano } from './piano'
 import { createPost } from './post'
+import { loadSkinMaps } from './skin-maps'
 
 /** The time that a change of look takes, in seconds. */
 const LOOK_FADE = 1.2
@@ -35,6 +36,8 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
   const rig = createCameraRig()
   const notes = createNotes()
   const hands = await createHands()
+  // The hands start with the procedural skin and change over when the maps arrive.
+  void loadSkinMaps(Math.min(8, renderer.capabilities.getMaxAnisotropy()))
   const post = createPost(renderer)
   const scene = new Scene()
   scene.add(piano.object, lights.object, notes.object, hands.object)

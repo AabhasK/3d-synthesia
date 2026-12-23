@@ -118,7 +118,7 @@ if (uKind < 2.5) {
     float dash = smoothstep(.15, .3, stitch) * (1. - smoothstep(.6, .75, stitch));
     // One row of topstitching, near the opening at the hand.
     float line = clothLine(vCloth.y - 5.5, .35);
-    clothShade *= .8 + .2 * smoothstep(0., 2.5, edge);
+    clothShade *= .85 + .15 * smoothstep(0., 1.5, edge);
     clothShade *= 1. - .14 * line + .1 * line * dash;
     clothHeight += .05 * line * (dash - .6);
     if (uPlacket > -9.) {
@@ -161,6 +161,7 @@ type Shape = (t: number, a: number) => Profile
 
 const TAU = 2 * Math.PI
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+const mix = (a: number, b: number, t: number) => a + (b - a) * t
 
 /** A tube swept along a curve. Its cross-sections are fixed at build time, so folds stay put. */
 class Tube {
@@ -459,6 +460,9 @@ function perRow(fit: (d: number) => Section, d0: number, length: number) {
 }
 
 function shirtFolds(floor: Section): Shape {
+  // Inside the cuff the shirt lies close on the arm, under the cuff's lining.
+  const snugW = floor.w + Math.abs(floor.x) + 2
+  const snugH = floor.h + Math.abs(floor.y) + 2
   return (t, a) => {
     const cuff = ease((t - 0.009) * 17)
     const inner = pulse(t, 0.119, 0.043)
@@ -469,29 +473,36 @@ function shirtFolds(floor: Section): Shape {
     // The upper arm stays a slim tube, so it leaves the frame without a dome at the shoulder.
     const radius =
       35 + cuff * 15 + 7 * ease(t * 2.07) + 5 * ease((t - 0.52) * 2.7) - inner * 1.6 + cloth
-    let w = radius
-    let h = radius * (0.92 + 0.16 * ease(t * 1.9))
+    const under = 1 - ease((t - 0.022) * 40)
+    let w = mix(radius, snugW, under)
+    let h = mix(radius * (0.92 + 0.16 * ease(t * 1.9)), snugH, under)
     // Inside the cuff the shirt must still clear the forearm.
     if (t < 0.1) {
-      w = Math.max(w, floor.w + Math.abs(floor.x) + 3)
-      h = Math.max(h, floor.h + Math.abs(floor.y) + 3)
+      w = Math.max(w, snugW + 1 - under)
+      h = Math.max(h, snugH + 1 - under)
     }
     return [w, h, 0, 0, clamp01(-cloth / 4) * 0.35]
   }
 }
 
-/** A clean interfaced cylinder that flares a little towards the opening at the hand. */
+/**
+ * A clean interfaced cylinder that flares a little towards the opening at the hand. It sits
+ * 5 to 6 mm clear of the wrist at the opening, and its edge turns in by 1.5 mm.
+ */
 function buttonedCuff(fit: (d: number) => Section): Shape {
   const at = perRow(fit, 39, 60)
+  const open = fit(39)
+  const w0 = open.w + Math.abs(open.x) + 4.5
+  const h0 = open.h + Math.abs(open.y) + 4.5
   return (t, a) => {
     // A short, crisp turn at each edge.
     const hem = 1 - ease(Math.min(t, 1 - t) * 60)
     const flare = (1 - t) ** 2
-    let w = 43.2 + 2.6 * flare - 2.6 * hem + Math.cos(3 * a - 1.1) * 0.12
     const s = at(t)
-    w = Math.max(w, s.w + Math.abs(s.x) + 8)
-    const h = Math.max(w * 0.86, s.h + Math.abs(s.y) + 8)
-    return [w, h, 0, 0, 0.3 * hem]
+    const lip = 1.2 * flare - 1.5 * hem + Math.cos(3 * a - 1.1) * 0.12
+    const w = Math.max(w0 + lip, s.w + Math.abs(s.x) + 3.5)
+    const h = Math.max(h0 + lip, w * 0.74, s.h + Math.abs(s.y) + 3.5)
+    return [w, h, 0, 0, 0.15 * hem]
   }
 }
 
@@ -551,7 +562,7 @@ function ribbedCuff(
   return (t) => {
     const s = at(t)
     const c = c0 + (c1 - c0) * t + 0.8 * pulse(t, 0.025, 0.03) + 0.5 * pulse(t, 0.975, 0.03)
-    return [s.w + c, s.h + c, s.x * side, s.y, 0.3 * (1 - ease(Math.min(t, 1 - t) * 25))]
+    return [s.w + c, s.h + c, s.x * side, s.y, 0.3 * (1 - ease(Math.min(t, 1 - t) * 40))]
   }
 }
 
@@ -603,7 +614,8 @@ export function createSleeve(hand: HandShape, side: number): Sleeve {
 
   function whiteShirt(): Outfit {
     const group = new Group()
-    const cuffTube = new Tube(25, 42, buttonedCuff(fit), 1, 60)
+    // Rows 1.5 mm apart, so the turned edge is one row wide.
+    const cuffTube = new Tube(41, 42, buttonedCuff(fit), 1, 60)
     // Angle 0 points to +x and a quarter turn points up. The button and the placket sit on the
     // outer side, 50 degrees below the middle, where no camera from above sees them.
     const column = side > 0 ? 36 : 27
@@ -649,7 +661,7 @@ export function createSleeve(hand: HandShape, side: number): Sleeve {
       buttonGeometry,
       clothMaterial(pearl, { kind: BUTTON, units: 1, radius: 1, pitch: 1, span: 1 }),
     )
-    const buttonVertex = cuffTube.vertex(12, column)
+    const buttonVertex = cuffTube.vertex(20, column)
     const normal = new Vector3()
     const up = new Vector3(0, 1, 0)
     return {

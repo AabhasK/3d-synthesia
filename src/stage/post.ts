@@ -1,5 +1,6 @@
 import {
   BufferGeometry,
+  DepthTexture,
   Float32BufferAttribute,
   HalfFloatType,
   LinearFilter,
@@ -8,9 +9,10 @@ import {
   Scene,
   ShaderMaterial,
   Vector2,
+  Vector3,
   WebGLRenderTarget,
 } from 'three'
-import type { Texture } from 'three'
+import type { PerspectiveCamera, Texture } from 'three'
 import type { CreatePost, Post } from './parts'
 
 const LEVELS = 6
@@ -33,6 +35,16 @@ const VEIL_FLOOR = 0.0008
 const SOFTEN = 0.35
 /** Bloom input is clamped to this, so one hot or broken pixel cannot light a whole region. */
 const BLOOM_MAX = 20
+/**
+ * Depth blur when the camera looks along the keyboard: it starts this many times the focus
+ * distance away and is full at the second. The radius is in px at 900 px height.
+ */
+const DOF_START = 1.25
+const DOF_FULL = 2.6
+const DOF_RADIUS = 3
+/** How far the view axis must turn towards the keyboard (|x| of the unit direction). */
+const DOF_FROM = 0.5
+const DOF_TO = 0.68
 
 /** Where the tone curve leaves the straight line. Linear values below it pass unchanged. */
 export const SHOULDER = 0.6
@@ -135,15 +147,25 @@ void main() {
 
 const compositeFragment = /* glsl */ `
 uniform sampler2D tScene;
+uniform sampler2D tDepth;
 uniform sampler2D tBloom;
 uniform sampler2D tVeil;
 uniform float uBloom;
 uniform float uVeil;
 uniform float uTime;
 uniform vec2 uResolution;
+uniform float uDof;
+uniform float uFocus;
+uniform float uDofRadius;
+uniform vec2 uClip;
 varying vec2 vUv;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+vec3 ring(vec2 a, vec2 b) {
+  return (texture(tScene, vUv + a).rgb + texture(tScene, vUv - a).rgb
+    + texture(tScene, vUv + b).rgb + texture(tScene, vUv - b).rgb) * 0.25;
+}
 
 // Linear toe, then an exponential shoulder that meets 1 with slope 1 at the knee.
 float shoulder(float x) {
@@ -173,15 +195,26 @@ float hash(uvec2 p, uint frame) {
 }
 
 void main() {
-  // Four bilinear taps in a rotated square make a small blur of about 1.5 px.
+  // Four bilinear taps in a rotated square make a small blur of about 1.5 px. Far from the focus
+  // the square grows, and a second one turned by 45 degrees fills it in.
   vec2 pixel = 1.0 / uResolution;
   vec3 sharp = texture(tScene, vUv).rgb;
-  vec3 soft = (texture(tScene, vUv + vec2(0.75, 0.25) * pixel).rgb
-    + texture(tScene, vUv + vec2(-0.25, 0.75) * pixel).rgb
-    + texture(tScene, vUv + vec2(-0.75, -0.25) * pixel).rgb
-    + texture(tScene, vUv + vec2(0.25, -0.75) * pixel).rgb) * 0.25;
+  float coc = 0.0;
+  if (uDof > 0.001) {
+    // Empty background has no depth, and the notes drawn over it write none: keep them sharp.
+    float d = texture(tDepth, vUv).r;
+    float far = uClip.x * uClip.y / (uClip.y - d * (uClip.y - uClip.x));
+    coc = d < 0.99999 ? uDof * smoothstep(uFocus * DOF_START, uFocus * DOF_FULL, far) : 0.0;
+  }
+  float radius = 1.0 + coc * uDofRadius;
+  vec3 soft = ring(vec2(0.75, 0.25) * pixel * radius, vec2(-0.25, 0.75) * pixel * radius);
+  if (coc > 0.02) {
+    soft = 0.5 * (soft
+      + ring(vec2(0.35, 0.35) * pixel * radius, vec2(-0.35, 0.35) * pixel * radius));
+  }
   vec3 veil = max(texture(tVeil, vUv).rgb * uVeil - VEIL_FLOOR, 0.0);
-  vec3 c = mix(sharp, soft, SOFTEN) + texture(tBloom, vUv).rgb * uBloom + veil;
+  float blend = SOFTEN + (1.0 - SOFTEN) * min(coc * 1.2, 1.0);
+  vec3 c = mix(sharp, soft, blend) + texture(tBloom, vUv).rgb * uBloom + veil;
   c = max(c, vec3(0.0));
 
   // Curve the largest channel and scale the others with it, so saturated notes stay saturated.
@@ -229,6 +262,8 @@ function pass(fragmentShader: string, uniforms: ShaderMaterial['uniforms']): Sha
       BLOOM_MAX: BLOOM_MAX.toFixed(1),
       VEIL_FLOOR: VEIL_FLOOR.toFixed(5),
       SOFTEN: SOFTEN.toFixed(3),
+      DOF_START: DOF_START.toFixed(3),
+      DOF_FULL: DOF_FULL.toFixed(3),
     },
     depthTest: false,
     depthWrite: false,
@@ -241,20 +276,35 @@ interface Chain {
   threshold: number
   knee: number
   scatter: number
+  /** The first level is the scene size shifted right by this. */
+  first: number
+  levels: number
 }
 
-function chain(threshold: number, knee: number, scatter: number): Chain {
+function chain(threshold: number, knee: number, scatter: number, first: number,
+  levels: number): Chain {
   const down: WebGLRenderTarget[] = []
   const up: WebGLRenderTarget[] = []
-  for (let i = 0; i < LEVELS; i++) down.push(target())
-  for (let i = 0; i < LEVELS - 1; i++) up.push(target())
-  return { down, up, threshold, knee, scatter }
+  for (let i = 0; i < levels; i++) down.push(target())
+  for (let i = 0; i < levels - 1; i++) up.push(target())
+  return { down, up, threshold, knee, scatter, first, levels }
+}
+
+/** The x share of the view axis where the depth blur fades in, as a smooth step. */
+function sideways(x: number): number {
+  const t = Math.min(1, Math.max(0, (Math.abs(x) - DOF_FROM) / (DOF_TO - DOF_FROM)))
+  return t * t * (3 - 2 * t)
 }
 
 export const createPost: CreatePost = (renderer): Post => {
   const sceneTarget = target(4, true)
-  const bloom = chain(THRESHOLD, KNEE, SCATTER)
-  const veil = chain(VEIL_THRESHOLD, VEIL_KNEE, VEIL_SCATTER)
+  // Resolved from the multisampled buffer with the colour, for the depth blur.
+  const depthTexture = new DepthTexture(1, 1)
+  sceneTarget.depthTexture = depthTexture
+  const bloom = chain(THRESHOLD, KNEE, SCATTER, 1, LEVELS)
+  // The veil is wide and faint, so it starts at quarter size: the prefilter taps two scene pixels
+  // apart already cover each of its pixels, and its widest level stays the same.
+  const veil = chain(VEIL_THRESHOLD, VEIL_KNEE, VEIL_SCATTER, 2, LEVELS - 1)
   const chains = [bloom, veil]
 
   const prefilter = pass(prefilterFragment, {
@@ -275,12 +325,17 @@ export const createPost: CreatePost = (renderer): Post => {
   })
   const composite = pass(compositeFragment, {
     tScene: { value: sceneTarget.texture },
+    tDepth: { value: depthTexture },
     tBloom: { value: null as Texture | null },
     tVeil: { value: null as Texture | null },
     uBloom: { value: BLOOM },
     uVeil: { value: VEIL },
     uTime: { value: 0 },
     uResolution: { value: new Vector2(1, 1) },
+    uDof: { value: 0 },
+    uFocus: { value: 800 },
+    uDofRadius: { value: DOF_RADIUS },
+    uClip: { value: new Vector2(1, 1000) },
   })
 
   // One triangle that covers the screen.
@@ -293,6 +348,20 @@ export const createPost: CreatePost = (renderer): Post => {
   const quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
   const bufferSize = new Vector2()
+  const view = new Vector3()
+  const eye = new Vector3()
+
+  /** Depth blur strength and focus distance for this frame, from where the camera looks. */
+  function focus(camera: PerspectiveCamera) {
+    camera.getWorldDirection(view)
+    camera.getWorldPosition(eye)
+    composite.uniforms.uDof.value = sideways(view.x)
+    // Focus where the view axis meets the plane of the key tops.
+    const distance = view.y < -0.05 ? -eye.y / view.y : 800
+    composite.uniforms.uFocus.value = Math.min(3000, Math.max(150, distance))
+    const clip = composite.uniforms.uClip.value as Vector2
+    clip.set(camera.near, camera.far)
+  }
 
   function draw(material: ShaderMaterial, to: WebGLRenderTarget | null) {
     quad.material = material
@@ -313,15 +382,15 @@ export const createPost: CreatePost = (renderer): Post => {
     texel(prefilter, sceneTarget)
     draw(prefilter, c.down[0])
 
-    for (let i = 1; i < LEVELS; i++) {
+    for (let i = 1; i < c.levels; i++) {
       downsample.uniforms.tSrc.value = c.down[i - 1].texture
       texel(downsample, c.down[i - 1])
       draw(downsample, c.down[i])
     }
 
     upsample.uniforms.uScatter.value = c.scatter
-    let low = c.down[LEVELS - 1]
-    for (let i = LEVELS - 2; i >= 0; i--) {
+    let low = c.down[c.levels - 1]
+    for (let i = c.levels - 2; i >= 0; i--) {
       upsample.uniforms.tLow.value = low.texture
       upsample.uniforms.tHigh.value = c.down[i].texture
       texel(upsample, low)
@@ -339,15 +408,16 @@ export const createPost: CreatePost = (renderer): Post => {
       const h = Math.max(1, Math.floor(bufferSize.y))
       sceneTarget.setSize(w, h)
       for (const c of chains) {
-        for (let i = 0; i < LEVELS; i++) {
-          const lw = Math.max(1, w >> (i + 1))
-          const lh = Math.max(1, h >> (i + 1))
+        for (let i = 0; i < c.levels; i++) {
+          const lw = Math.max(1, w >> (i + c.first))
+          const lh = Math.max(1, h >> (i + c.first))
           c.down[i].setSize(lw, lh)
-          if (i < LEVELS - 1) c.up[i].setSize(lw, lh)
+          if (i < c.levels - 1) c.up[i].setSize(lw, lh)
         }
       }
       const resolution = composite.uniforms.uResolution.value as Vector2
       resolution.set(w, h)
+      composite.uniforms.uDofRadius.value = DOF_RADIUS * h / 900
     },
 
     render(scene, camera, time) {
@@ -357,11 +427,13 @@ export const createPost: CreatePost = (renderer): Post => {
       composite.uniforms.tBloom.value = blur(bloom)
       composite.uniforms.tVeil.value = blur(veil)
       composite.uniforms.uTime.value = time
+      focus(camera)
       draw(composite, null)
     },
 
     dispose() {
       sceneTarget.dispose()
+      depthTexture.dispose()
       for (const c of chains) {
         for (const t of c.down) t.dispose()
         for (const t of c.up) t.dispose()

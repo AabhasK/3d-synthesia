@@ -5,6 +5,7 @@ import {
   Float32BufferAttribute,
   FloatType,
   Group,
+  LinearFilter,
   Mesh,
   MeshDepthMaterial,
   MeshPhysicalMaterial,
@@ -13,6 +14,7 @@ import {
   RGBAFormat,
   ShaderChunk,
   ShapeUtils,
+  UnsignedByteType,
   Vector2,
   Vector3,
 } from 'three'
@@ -41,9 +43,14 @@ const PIVOT_Y = 0
 const PIVOT_Z = -222
 const WHITE_DROP = 20
 const WHITE_BEVEL = 0.55
-const BLACK_BEVEL = 0.67
+const BLACK_BEVEL = 1.3
 const BLACK_BOTTOM = -20
 const ARC = 3
+const BLACK_ARC = 5
+/** White-key slots across the keyboard, for the light that the notes throw on the lip. */
+const SLOTS = 52
+/** Bytes hold the lip light divided by this. */
+const LIP_SCALE = 2
 const DEG = Math.PI / 180
 /** Inner faces of the cheek blocks. */
 const CHEEK = 614
@@ -112,6 +119,8 @@ interface Builder {
   centre: number
   below: number
   above: number
+  /** The sides of the key at its front and at its stem: l, r, a, b. */
+  span: readonly [number, number, number, number]
   vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number): number
   copy(i: number, nx: number, ny: number, nz: number): number
   /** Winds the triangle so that it faces along its vertex normals. */
@@ -125,18 +134,21 @@ function builder(): Builder {
   const n: number[] = []
   const k: number[] = []
   const near: number[] = []
+  const spans: number[] = []
   const index: number[] = []
   const g: Builder = {
     key: -1,
     centre: 0,
     below: -1,
     above: -1,
+    span: [0, 0, 0, 0],
     vertex(x, y, z, nx, ny, nz) {
       const len = Math.hypot(nx, ny, nz) || 1
       p.push(x, y, z)
       n.push(nx / len, ny / len, nz / len)
       k.push(g.key, g.centre)
       near.push(g.below, g.above)
+      spans.push(...g.span)
       return p.length / 3 - 1
     },
     copy(i, nx, ny, nz) {
@@ -168,6 +180,7 @@ function builder(): Builder {
       geometry.setAttribute('normal', new Float32BufferAttribute(n, 3))
       geometry.setAttribute('aKey', new Float32BufferAttribute(k, 2))
       geometry.setAttribute('aNear', new Float32BufferAttribute(near, 2))
+      geometry.setAttribute('aSpan', new Float32BufferAttribute(spans, 4))
       geometry.setIndex(index)
       geometry.computeBoundingSphere()
       return geometry
@@ -277,8 +290,8 @@ function blackKey(g: Builder, x: number) {
     nz /= len
     const row: number[] = [g.vertex(x - h, BLACK_BOTTOM, z, -1, 0, 0)]
     for (let side = -1; side <= 1; side += 2) {
-      for (let step = 0; step <= ARC; step++) {
-        const phi = ((side < 0 ? ARC - step : step) / ARC) * (Math.PI / 2)
+      for (let step = 0; step <= BLACK_ARC; step++) {
+        const phi = ((side < 0 ? BLACK_ARC - step : step) / BLACK_ARC) * (Math.PI / 2)
         const across = h - BLACK_BEVEL + BLACK_BEVEL * Math.sin(phi)
         const drop = -BLACK_BEVEL * (1 - Math.cos(phi))
         const c = Math.cos(phi)
@@ -381,16 +394,20 @@ const GLOW_HEAD = /* glsl */ `
 uniform float uHalf;
 uniform float uSpill;
 attribute vec2 aNear;
+attribute vec4 aSpan;
 varying vec3 vGlow;
 varying vec3 vSpill;
-varying float vAlong;
+varying vec4 vSpan;
+varying float vX;
 varying float vDepth;
+varying float vEdge;
 ${KEY_GLOW}
 vec3 nearGlow(float index) {
   return index > -.5 ? keyGlow(texelFetch(uKeys, ivec2(int(index + .5), 0), 0).rgb) : vec3(0.);
 }
 `
 // A sounding natural spills onto the nearest naturals only, fading out across one key width.
+// The rest normal tells the bevels apart: they are the only faces that lean partly sideways.
 const GLOW_VERTEX = /* glsl */ `
 {
   vGlow = texelFetch(uKeys, ivec2(int(aKey.x + .5), 0), 0).rgb;
@@ -399,8 +416,10 @@ const GLOW_VERTEX = /* glsl */ `
   float toBelow = 1. - toAbove;
   vSpill = uSpill * (nearGlow(aNear.x) * toBelow * toBelow
     + nearGlow(aNear.y) * toAbove * toAbove);
-  vAlong = pow(clamp(-position.z / ${REAR.toFixed(2)}, 0., 1.), .75);
+  vSpan = aSpan;
+  vX = position.x;
   vDepth = -position.z;
+  vEdge = abs(normal.x);
 }
 `
 const GLOW_FRAGMENT_HEAD = /* glsl */ `
@@ -408,12 +427,15 @@ uniform float uGlowGain;
 uniform float uTint;
 uniform float uWhiten;
 uniform float uFront;
-uniform float uBackStart;
+uniform vec2 uFall;
+uniform vec3 uEdge;
 uniform vec2 uOcclusion;
 varying vec3 vGlow;
 varying vec3 vSpill;
-varying float vAlong;
+varying vec4 vSpan;
+varying float vX;
 varying float vDepth;
+varying float vEdge;
 ${KEY_GLOW}
 // The light of the notes reaches the key under it and fades out over the next key, whatever its
 // own range. Only the distance along x counts, so the whole length of the key is lit.
@@ -421,26 +443,35 @@ float keyReach(vec3 toLight) {
   float over = max(abs(dot(toLight, viewMatrix[0].xyz)) - 6., 0.) / 14.;
   return exp(-over * over);
 }
+// The glow enters a key from the strike line behind it and dies out towards the front.
+float glowReach() {
+  return smoothstep(uFall.x, uFall.y, vDepth);
+}
 `
-// A sounding key takes on the hue of its glow, so a white key turns pale yellow or orange.
+// A sounding key takes on the hue of its glow near the back, so a white key turns pale there.
 const GLOW_COLOR = /* glsl */ `
 #include <color_fragment>
 {
   float peak = max(max(vGlow.r, vGlow.g), vGlow.b);
   vec3 hue = vGlow / max(peak, 1e-4);
-  diffuseColor.rgb *= mix(vec3(1.), hue, clamp(peak * 4., 0., 1.) * uTint);
+  diffuseColor.rgb *= mix(vec3(1.), hue, clamp(peak * 4., 0., 1.) * uTint * glowReach());
 }
 `
-// MSAA extrapolates varyings past the front edge, where vAlong dips below 0 and pow would return
-// NaN, so the curve is taken per vertex and the value clamped here. Whitening moves the hue
-// towards its peak, so a white key reads white-hot with a pale tint.
+// Whitening moves the hue towards its peak where the glow is strongest, so the back of a white
+// key reads white-hot. The glow also fades in from both sides of the key, so it has no hard edge.
 const GLOW_EMISSION = /* glsl */ `
 #include <emissivemap_fragment>
 {
+  float reach = glowReach();
+  reach *= reach;
+  vec2 sides = vDepth > ${NOTCH.toFixed(2)} ? vSpan.zw : vSpan.xy;
+  float inset = min(vX - sides.x, sides.y - vX);
+  float soft = mix(.3, 1., smoothstep(0., 5., inset));
   vec3 glow = keyGlow(vGlow) + vSpill;
-  glow = mix(glow, vec3(max(max(glow.r, glow.g), glow.b)), uWhiten);
-  float along = smoothstep(uBackStart, 1., clamp(vAlong, 0., 1.));
-  totalEmissiveRadiance += glow * mix(uFront, 1., along) * uGlowGain;
+  glow = mix(glow, vec3(max(max(glow.r, glow.g), glow.b)), uWhiten * reach);
+  totalEmissiveRadiance += glow * mix(uFront, 1., reach) * soft * uGlowGain;
+  float bevel = smoothstep(.12, .45, vEdge) * (1. - smoothstep(.75, .98, vEdge));
+  totalEmissiveRadiance += uEdge * bevel;
 }
 `
 /*
@@ -476,9 +507,11 @@ interface KeyLook {
   whiten: number
   /** The share of the glow that tints the albedo. */
   tint: number
-  /** Emission at the front, and where along the key (0 to 1) it starts to rise to full. */
+  /** Emission at the front, and the depths in mm over which it rises to full towards the back. */
   front: number
-  backStart: number
+  fall: readonly [number, number]
+  /** A soft light along the rounded top edges, linear. */
+  edge: readonly [number, number, number]
   /** The glow of a neighbour at the near edge. */
   spill: number
   /** Half the width of the key at its front. */
@@ -493,7 +526,8 @@ function glowing(material: MeshPhysicalMaterial, shared: Shared, look: KeyLook) 
     uWhiten: { value: look.whiten },
     uTint: { value: look.tint },
     uFront: { value: look.front },
-    uBackStart: { value: look.backStart },
+    uFall: { value: new Vector2(look.fall[0], look.fall[1]) },
+    uEdge: { value: new Vector3(...look.edge) },
     uSpill: { value: look.spill },
     uHalf: { value: look.half },
     uOcclusion: { value: new Vector2(look.occlusion[0], look.occlusion[1]) },
@@ -544,7 +578,8 @@ const SHEEN_FRAGMENT = /* glsl */ `
 `
 
 function sheen(material: MeshPhysicalMaterial, color: readonly [number, number, number],
-  direction: readonly [number, number, number], sharp: number, wide: number, vary: number) {
+  direction: readonly [number, number, number], sharp: number, wide: number, vary: number,
+  extend?: (shader: Shader) => void) {
   const uniforms = {
     uSheenColor: { value: new Vector3(...color) },
     uSheenDir: { value: new Vector3(...direction).normalize() },
@@ -559,9 +594,58 @@ function sheen(material: MeshPhysicalMaterial, color: readonly [number, number, 
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + SHEEN_FRAGMENT_HEAD)
       .replace('#include <emissivemap_fragment>', SHEEN_FRAGMENT)
+    extend?.(shader)
   }
+  // Programs are shared by the text of `onBeforeCompile`, which is the same for every sheen.
+  material.customProgramCacheKey = () => 'sheen:' + (extend?.toString() ?? '')
   return material
 }
+
+const LIP_HEAD = /* glsl */ `
+uniform sampler2D uLipGlow;
+uniform float uLipCap;
+uniform float uLipGain;
+`
+/*
+ * The bead is a mirror, so from low at the side it mirrors the key light as one hot line. Its
+ * specular is capped at a dim level, and the cap rises with the light of the notes near each
+ * point, so the bead only flares up where keys sound.
+ */
+const LIP_LIGHT = /* glsl */ `
+#include <lights_fragment_end>
+{
+  float u = (vSheenX + ${HALF.toFixed(2)}) / ${(SLOTS * STEP).toFixed(2)};
+  vec3 near = texture(uLipGlow, vec2(u, .5)).rgb * ${LIP_SCALE.toFixed(1)};
+  vec3 cap = vec3(uLipCap) + near * 3.;
+  reflectedLight.directSpecular = min(reflectedLight.directSpecular, cap);
+  reflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular, cap);
+  totalEmissiveRadiance += near * uLipGain;
+}
+`
+
+/*
+ * The mirrored ray meets the panel in the plane z = -1200. The panel has a soft inner end and a
+ * crisp outer end, and there is one on each side.
+ */
+const SLIP_PANEL = /* glsl */ `
+#include <lights_fragment_end>
+{
+  vec3 ray = reflect(normalize(vSlip - cameraPosition), vec3(0., 1., 0.));
+  if (ray.z < -.05) {
+    vec3 hit = vSlip + ray * ((-1200. - vSlip.z) / ray.z);
+    float along = smoothstep(1500., 3300., abs(hit.x)) * (1. - smoothstep(3800., 4050., abs(hit.x)));
+    float up = smoothstep(500., 760., hit.y) * (1. - smoothstep(1500., 1800., hit.y));
+    #if NUM_SPOT_LIGHTS > 0
+      vec3 room = spotLights[0].color / max(1e-3, max(spotLights[0].color.r, spotLights[0].color.b));
+    #else
+      vec3 room = vec3(1.);
+    #endif
+    // Only the flat top mirrors it; the front of the slip faces the player.
+    float top = 1. - smoothstep(42., 45., vSlip.z);
+    totalEmissiveRadiance += room * vec3(.1, .12, .15) * along * up * top;
+  }
+}
+`
 
 /** The shadow pass must turn the keys too. */
 function turningDepth(shared: Shared) {
@@ -589,6 +673,18 @@ export function createPiano(): Piano {
     uPivot: { value: new Vector2(PIVOT_Y, PIVOT_Z) },
   }
 
+  // The light of the notes along the lip, one texel per white-key slot, filtered between them.
+  const lipData = new Uint8Array(SLOTS * 4)
+  const lipRaw = new Float32Array(SLOTS * 3)
+  const lipTexture = new DataTexture(lipData, SLOTS, 1, RGBAFormat, UnsignedByteType)
+  lipTexture.minFilter = LinearFilter
+  lipTexture.magFilter = LinearFilter
+  lipTexture.needsUpdate = true
+  const slotOf = new Uint8Array(KEYS)
+  keys.forEach((key, i) => {
+    slotOf[i] = Math.min(SLOTS - 1, Math.max(0, Math.floor((key.x + HALF) / STEP)))
+  })
+
   const whites = builder()
   const blacks = builder()
   keys.forEach((key, i) => {
@@ -597,10 +693,12 @@ export function createPiano(): Piano {
     g.centre = key.x
     g.below = key.below
     g.above = key.above
+    g.span = [key.l, key.r, key.a, key.b]
     if (key.black) blackKey(g, key.x)
     else whiteKey(g, key.l, key.r, key.a, key.b)
   })
 
+  // The glow runs white-hot under the strike line and is gone by the middle of the key.
   const ivory = glowing(new MeshPhysicalMaterial({
     color: 0xe0deda,
     roughness: 0.5,
@@ -608,8 +706,8 @@ export function createPiano(): Piano {
     clearcoatRoughness: 0.4,
     specularIntensity: 0.4,
   }), shared, {
-    gain: 2.2, whiten: 0.45, tint: 0.6, front: 0.8, backStart: 0, spill: 0.4, half: STEP / 2,
-    occlusion: [0.38, 0.72],
+    gain: 3, whiten: 0.75, tint: 0.6, front: 0, fall: [60, 150], edge: [0, 0, 0], spill: 0.4,
+    half: STEP / 2, occlusion: [0.38, 0.72],
   })
   // A sounding sharp stays dark: only its back, close to the flare on the lip, catches warm light.
   const ebony = glowing(new MeshPhysicalMaterial({
@@ -617,8 +715,8 @@ export function createPiano(): Piano {
     clearcoat: 1,
     clearcoatRoughness: 0.1,
   }), shared, {
-    gain: 0.22, whiten: 0, tint: 0, front: 0.04, backStart: 0.82, spill: 0,
-    half: BLACK_WIDTH / 2, occlusion: [0, 0.35],
+    gain: 0.22, whiten: 0, tint: 0, front: 0.04, fall: [112, REAR], edge: [0.022, 0.022, 0.026],
+    spill: 0, half: BLACK_WIDTH / 2, occlusion: [0, 0.35],
   })
   // Linear albedo for tops of sRGB (24, 21, 25) to (28, 25, 30) under the concert light.
   ebony.color.setRGB(0.032, 0.026, 0.027)
@@ -630,29 +728,63 @@ export function createPiano(): Piano {
     clearcoat: 1,
     clearcoatRoughness: 0.05,
   })
-  // No diffuse and no specular lobe: the case around the keys reflects nothing, as in the target.
+  // No diffuse and no specular lobe: the case around the keys stays black under any light.
   const matte = new MeshPhysicalMaterial({
     color: 0x000000,
     roughness: 1,
     specularIntensity: 0,
   })
+  const lipUniforms = {
+    uLipGlow: { value: lipTexture },
+    uLipCap: { value: 0.18 },
+    uLipGain: { value: 0.9 },
+  }
   const lipMaterial = sheen(new MeshPhysicalMaterial({
     color: 0xd8d8dc,
     metalness: 1,
     roughness: 0.22,
     // A faint base so the edge still reads where nothing reflects in it.
     emissive: 0x16161a,
-  }), [0.6, 0.6, 0.66], [0, 1, 0.25], 40, 4, 0.55)
-  // The keyslip mirrors a dim, cool room behind the piano, so it only shows from low in front.
+  }), [0.6, 0.6, 0.66], [0, 1, 0.25], 40, 4, 0.55, (shader) => {
+    Object.assign(shader.uniforms, lipUniforms)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + LIP_HEAD)
+      .replace('#include <lights_fragment_end>', LIP_LIGHT)
+  })
+  // The keyslip is polished and mirrors a soft panel that stands far behind the piano, so it stays
+  // black from above and shows a long cool streak from low at the side. It has no specular lobe of
+  // its own: the key light above would turn its broad top grey.
   const slipMaterial = sheen(new MeshPhysicalMaterial({
     color: 0x030304,
-    roughness: 0.5,
-    specularIntensity: 0.5,
-  }), [0.009, 0.011, 0.016], [0, 0.35, -1], 3, 2, 0.3)
+    roughness: 1,
+    specularIntensity: 0,
+  }), [0.009, 0.011, 0.016], [0, 0.35, -1], 3, 2, 0.3, (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSlip = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
+      .replace('#include <lights_fragment_end>', SLIP_PANEL)
+  })
+  const feltMaterial = new MeshPhysicalMaterial({
+    color: 0x5a0a0c,
+    roughness: 1,
+    specularIntensity: 0,
+  })
+  // A thin dim bead on the slip, a little in front of the keys.
+  const lineMaterial = new MeshPhysicalMaterial({
+    color: 0x000000,
+    roughness: 0.45,
+    specularIntensity: 0.25,
+    emissive: 0x0c0c0e,
+  })
 
   // The fallboard leans back from the ends of the keys up to the lip, where the notes land.
   const body = builder()
-  sweep(body, line(-151.9, -8, -160.45, 10.9, 1, 0), -CHEEK, CHEEK)
+  // A strip of dark red felt lies along the backs of the white keys.
+  const felt = builder()
+  sweep(felt, line(-151.9, -8, -156.65, 2.5, 1, 0), -CHEEK, CHEEK)
+  sweep(body, line(-156.65, 2.5, -160.45, 10.9, 1, 0), -CHEEK, CHEEK)
   sweep(body, line(-162.59, 12.54, -176, 10.8, 0, 1), -CHEEK, CHEEK)
   sweep(body, line(-176, 10.8, -330, 10.8, 0, 1), -CHEEK, CHEEK)
   // The keyslip. Its rounded back edge is lacquer, for one faint line below the keys.
@@ -664,6 +796,8 @@ export function createPiano(): Piano {
   sweep(slip, line(2.4, -8.5, 44, -8.5, 0, 1), -slipEnd, slipEnd)
   sweep(slip, arc(44, -11, 2.5, 90, 0, 8), -slipEnd, slipEnd)
   sweep(slip, line(46.5, -11, 46.5, -60, 1, 0), -slipEnd, slipEnd)
+  const slipLine = builder()
+  sweep(slipLine, arc(8, -8.5, 0.45, 0, 180, 6), -slipEnd, slipEnd)
   // A round bead 5 mm thick whose top meets the notes at STRIKE_Y.
   const lip = builder()
   sweep(lip, arc(-161, 11.5, 2.5, -70, 175, 32), -CHEEK, CHEEK)
@@ -672,7 +806,7 @@ export function createPiano(): Piano {
   const object = new Group()
   object.name = 'piano'
   const geometries = [whites.build(), blacks.build(), body.build(), lip.build(), cheekGeometry,
-    slipEdge.build(), slip.build()]
+    slipEdge.build(), slip.build(), slipLine.build(), felt.build()]
   const parts = [
     new Mesh(geometries[0], ivory),
     new Mesh(geometries[1], ebony),
@@ -682,6 +816,8 @@ export function createPiano(): Piano {
     new Mesh(cheekGeometry, lacquer),
     new Mesh(geometries[5], lacquer),
     new Mesh(geometries[6], slipMaterial),
+    new Mesh(geometries[7], lineMaterial),
+    new Mesh(geometries[8], feltMaterial),
   ]
   parts[0].customDepthMaterial = depth
   parts[1].customDepthMaterial = depth
@@ -703,13 +839,33 @@ export function createPiano(): Piano {
         data[i * 4 + 3] = Math.min(1.2, Math.max(0, travel[i * 2] || 0))
       }
       keyTexture.needsUpdate = true
+
+      // Each slot takes the brightest key over it, and half of its neighbours, so the light on
+      // the lip spreads about one key either way.
+      lipRaw.fill(0)
+      for (let i = 0; i < KEYS; i++) {
+        const o = slotOf[i] * 3
+        for (let c = 0; c < 3; c++) lipRaw[o + c] = Math.max(lipRaw[o + c], data[i * 4 + c])
+      }
+      for (let s = 0; s < SLOTS; s++) {
+        for (let c = 0; c < 3; c++) {
+          const below = s > 0 ? lipRaw[(s - 1) * 3 + c] : 0
+          const above = s < SLOTS - 1 ? lipRaw[(s + 1) * 3 + c] : 0
+          const v = Math.max(lipRaw[s * 3 + c], 0.5 * Math.max(below, above))
+          lipData[s * 4 + c] = Math.min(255, Math.round((v / LIP_SCALE) * 255))
+        }
+        lipData[s * 4 + 3] = 255
+      }
+      lipTexture.needsUpdate = true
     },
     dispose() {
       for (const geometry of geometries) geometry.dispose()
-      for (const material of [ivory, ebony, depth, lacquer, matte, lipMaterial, slipMaterial]) {
+      for (const material of [ivory, ebony, depth, lacquer, matte, lipMaterial, slipMaterial,
+        lineMaterial, feltMaterial]) {
         material.dispose()
       }
       keyTexture.dispose()
+      lipTexture.dispose()
     },
   }
 }
