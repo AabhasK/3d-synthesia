@@ -87,10 +87,10 @@ export function createCameraRig(): CameraRig {
       }
       case 'pianist': {
         const x = focus * clamp((1.3 - aspect) / 0.5, 0, 1)
-        out.fov = 29.8
-        out.pos.set(x - 45 + u * 90, 993, 830)
-        out.target.set(x - 62 + u * 50, 0, -133)
-        out.roll = -0.45 * DEG
+        out.fov = 27.2
+        out.pos.set(x - 40 + u * 90, 915, 904)
+        out.target.set(x - 50 + u * 50, 0, -133)
+        out.roll = 0
         out.tilt = 45 * DEG
         break
       }
