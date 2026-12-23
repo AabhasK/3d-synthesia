@@ -274,12 +274,16 @@ function support(i: number, bone: Matrix4, note: Strike, t: number) {
 
 type Guide = Pick<Wrist, 'position' | 'pitch' | 'yaw' | 'roll' | 'leap' | 'idle' | 'wide'>
 
+/** How much further into the keys than the phrase plan the wrist sits, in mm. */
+const REACH_IN = 15
+
 // Account for both the time until contact and the time since release.
 // Handles both far-reach pulling and near-cramp backing off smoothly inside the filtered
 // wrist guide so live reach() only makes tiny micro-corrections at key contact.
 function steer(part: Part, t: number): Guide {
   const wrist = part.phrase(t)
   const origin = wrist.position
+  origin.z -= REACH_IN
   const q = new Quaternion().setFromEuler(new Euler(wrist.pitch, wrist.yaw, wrist.roll, 'YXZ'))
   const anchors = []
   for (const n of wrist.recent) {
@@ -321,6 +325,8 @@ function steer(part: Part, t: number): Guide {
 
 /** The largest slope of the line from the knuckle to the pad: its height for each unit of length. */
 const STEEP = 1.15
+/** How far from the front edge a thumb may press a white key, in mm. The black keys start at 55.6. */
+const THUMB_DEPTH = 40
 
 /**
  * Move the pads on the white keys to a natural depth below the knuckles.
@@ -333,7 +339,7 @@ const STEEP = 1.15
 function settle(part: Part) {
   const root = new Vector3()
   for (const n of part.all) {
-    if (n.dark || n.finger === 1) continue
+    if (n.dark) continue
     const i = n.finger - 1
     const d = digits[i]
     // The pad does not slide on a held key. Use the wrist at the attack and at the release.
@@ -347,6 +353,12 @@ function settle(part: Part) {
     const height = knuckle.y - d.radius
     const used = height * height + (n.x * part.side - knuckle.x) ** 2
     const length = (share: number) => Math.sqrt(Math.max(0, (d.reach * share) ** 2 - used))
+    if (i === 0) {
+      // A thumb on the front edge of a key must splay when the wrist is deep. Let it reach
+      // forwards instead, as far as the wide part of the white keys goes.
+      part.place(n, limit(length(0.88) - knuckle.z, -n.touchZ, Math.max(-n.touchZ, THUMB_DEPTH)))
+      continue
+    }
     const upright = Math.sqrt(Math.max(0, (height / STEEP) ** 2 - (used - height * height)))
     const depth = Math.min(upright, length(0.93))
     // A finger that points to the side cannot go between the black keys: its last joint
@@ -420,9 +432,11 @@ function trace(i: number, tip: Tip, points: Vector3[], q: Quaternion) {
       : ease((distance / d.reach - 0.88) / 0.09) * (i === 4 ? Math.max(0.35, tip.pin) : tip.pin)
   if (i === 0) {
     traceUp.copy(thumbHint)
+    // A free thumb bends in a plane that stands nearly upright, so its joints flex towards
+    // the keys. Tilting that plane back towards the player swings the metacarpal out to the
+    // side, and the thumb then points across the keys however the pad is placed.
     const curl = ease((1 - tip.pin) * 3.22)
-    traceUp.y -= curl * 0.39
-    traceUp.z += curl * 0.76
+    traceUp.x += curl * 0.45
   } else {
     // Align flexion with the wrist sagittal plane perpendicular to the knuckle axis when reaching forward,
     // preventing abducted fingers from jutting PIP joints sideways into neighbors.
@@ -734,8 +748,8 @@ interface Targets {
   pads: Vector3[]
 }
 
-/** The share of its reach that a resting finger keeps between knuckle and pad. */
-const FREE_REACH = 0.965
+/** The largest share of its reach that a free finger keeps between knuckle and pad. */
+const FREE_REACH = 0.975
 
 function clampFreeReach(tips: Tip[], origin: Vector3, roots: Vector3[], wide: number) {
   for (let i = 1; i <= 3; ++i) {
@@ -781,13 +795,16 @@ function clampFreeReach(tips: Tip[], origin: Vector3, roots: Vector3[], wide: nu
 }
 
 /*
- * Where a resting pad sits beside its knuckle, in mm across the keys. A relaxed hand fans: seen
- * from above, the index points about 6 degrees towards the thumb, the middle finger straight,
- * the ring finger 11 degrees and the little finger 25 degrees outwards, and the thumb stands
- * off by about 45 degrees. The pads lie 50 to 80 mm in front of the knuckles.
+ * Where a resting pad sits beside its knuckle, in mm across the keys. A relaxed hand keeps the
+ * index and middle fingers loosely together and the ring and little fingers together, with a
+ * wider gap between the pairs, so the pads are about 26, 36 and 28 mm apart. The thumb points
+ * forwards and out, about 35 degrees from the axis of the hand. The pads of the long fingers
+ * lie 65 to 85 mm in front of the knuckles.
  */
-const closedLat = [-52, -7, 3, 14, 26]
-const openLat = [-58, -14, 4, 22, 34]
+const closedLat = [-44, -1, 2, 16, 24]
+const openLat = [-54, -12, 4, 25, 34]
+/** The share of its reach that a resting finger keeps between knuckle and pad. */
+const restShare = [0.96, 0.965, 0.97, 0.965, 0.955]
 
 function intentPair(
   t: number,
@@ -931,7 +948,7 @@ function intentPair(
         i >= 1 && i <= 3 ? 0.5 * ((tips[i - 1].touch ? 1 : 0) + (tips[i + 1].touch ? 1 : 0)) : 0
       const leapTuck = ease(wrist.leap / 18) * 0.022
       // Resting fingers stay long and only gently curved.
-      const baseShare = i === 0 ? 0.918 : [0, 0.95, 0.955, 0.95, 0.955][i]
+      const baseShare = restShare[i]
       const maxOpenShare = i === 4 ? 0.975 : FREE_REACH
       const extShare =
         i === 0
@@ -1252,7 +1269,13 @@ export class Performer {
     this.parts = [new Part(notes, 'left', onKeys), new Part(notes, 'right', onKeys)]
     for (const part of this.parts) {
       settle(part)
-      part.calibrate((t) => steer(part, t).position)
+      // The plan holds depths before the shift into the keys. Give them back without it, so
+      // the shift is applied once.
+      part.calibrate((t) => {
+        const p = steer(part, t).position
+        p.z += REACH_IN
+        return p
+      })
     }
     this.paths = this.parts.map((p) => new Path(p))
     this.gesture = new Gesture((t) => {
