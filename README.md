@@ -35,4 +35,4 @@ MIDI files that you open stay on your device.
 
 ## Credits and license
 
-The code is under the [MIT license](LICENSE). The recordings, MIDI files and hand mesh have their own licenses and authors, listed in [CREDITS.md](CREDITS.md).
+The code is under the [MIT license](LICENSE). The recordings, MIDI files and hand mesh have their own licenses and authors, listed in [CREDITS.md](CREDITS.md). The learned hand movement is for non-commercial use only.

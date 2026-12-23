@@ -1,0 +1,17 @@
+Hand movement
+
+Source: FürElise: Capturing and Physically Synthesizing Hand Motions of Piano Performance
+Authors: Ruocheng Wang, Pei Xu, Haochen Shi, Elizabeth Schumann, C. Karen Liu. SIGGRAPH Asia 2024
+Project: https://for-elise.github.io
+License: Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)
+https://creativecommons.org/licenses/by-nc/4.0/
+
+Changes
+- A part of the recordings was used. The joint positions were placed in the frame of the keyboard,
+  smoothed, sampled 30 times a second and fitted to the skeleton of the hand model of this project.
+- Each recorded note was matched to the finger that plays it.
+- A small network was trained to give the wrist pose and the finger positions from the notes.
+- This project contains only the weights of that network. It contains no recordings.
+- During playback the program moves the fingers to the exact keys, and keeps them apart.
+
+The authors of FürElise do not endorse this project. The weights are for non-commercial use only.

@@ -9,7 +9,8 @@ import { Performer } from '../src/stage/motion/performer.ts'
 // Distances are millimetres. Allow 5 mm of pad-centre error (less than half
 // a black key), and flag motion over 65 mm in 1/60 s (3.9 m/s); the fastest leap in
 // these pieces needs 60 mm. A resting thumb may hang up to 16 mm in front of the keys and
-// stays 15 to 55 degrees from the axis of the hand, except in 1% of frames.
+// stays -10 to 75 degrees from the axis of the hand, except in 1% of frames. Recorded pianists
+// keep 98% of their thumbs between -8 and 72 degrees.
 const radius = [9.22, 7.28, 7.63, 7.42, 6.35]
 for (const id of ['141', '029', '041']) {
   test('Hand motion across piece ' + id, async (t) => {
@@ -64,10 +65,10 @@ for (const id of ['141', '029', '041']) {
           .clone()
           .sub(hand.handJoints[0][0])
           .applyQuaternion(hand.rot.clone().invert())
-        const angle = (Math.atan2(Math.abs(axis.x), -axis.z) * 180) / Math.PI
+        const angle = (Math.atan2(-axis.x, -axis.z) * 180) / Math.PI
         low = Math.min(low, angle)
         high = Math.max(high, angle)
-        if (angle < 15 || angle > 55) angles++
+        if (angle < -10 || angle > 75) angles++
       }
     }
     let next = 0
