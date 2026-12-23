@@ -147,6 +147,8 @@ skinTone *= 1. - .22 * skinCuticle;
 // before the open end of the hand mesh, so the join shows no change of colour.
 diffuseColor.rgb = mix(diffuseColor.rgb, skinTone,
   smoothstep(uWrist - 30., uWrist - 4., vRest.z));
+// Blood gives lit skin a rose tint, most of all in the fingers.
+diffuseColor.rgb *= mix(vec3(1.02, .92, .91), vec3(1.06, .82, .8), vTip.x * (1. - skinNail));
 #else
 diffuseColor.rgb *= skinTone;
 #endif
@@ -181,7 +183,7 @@ normal = detailRelief(-vViewPosition, normal, skinHeight);
 const skinGlow = /* glsl */ `
 float skinRim = 1. - abs(dot(normal, normalize(vViewPosition)));
 float skinReach = smoothstep(.15, .95, vTip.x);
-totalEmissiveRadiance += vec3(.55, .06, .03) * vGlow * skinReach * skinReach
+totalEmissiveRadiance += vec3(.4, .04, .02) * vGlow * skinReach * skinReach
   * (.3 + .7 * skinRim * skinRim) * (1. - .7 * skinNail);
 `
 
@@ -192,17 +194,25 @@ void RE_Direct_Skin(const in IncidentLight directLight, const in vec3 geometryPo
   const in vec3 geometryNormal, const in vec3 geometryViewDir,
   const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material,
   inout ReflectedLight reflectedLight) {
-  RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir,
+  // The lights of the sounding keys are close to the fingers. Compress them, or the nearest
+  // finger burns out to one flat colour and loses its form.
+  IncidentLight skinDirect = directLight;
+  float strength = max(directLight.color.r, max(directLight.color.g, directLight.color.b));
+  // They are saturated, which tells them from the lights of the room.
+  float tinted = 1. - min(directLight.color.r, min(directLight.color.g, directLight.color.b))
+    / max(strength, 1e-4);
+  skinDirect.color /= 1. + strength * 1.6 * smoothstep(.55, .85, tinted);
+  RE_Direct_Physical(skinDirect, geometryPosition, geometryNormal, geometryViewDir,
     geometryClearcoatNormal, material, reflectedLight);
   float nl = dot(geometryNormal, directLight.direction);
   // A narrow wrap keeps the terminator soft and red without flattening the form.
   vec3 wrap = mix(vec3(.32, .12, .09), vec3(.04), skinNail);
   vec3 soft = clamp((vec3(nl) + wrap) / (1. + wrap), 0., 1.);
-  reflectedLight.directDiffuse += .7 * max(soft - saturate(nl), 0.) * directLight.color
+  reflectedLight.directDiffuse += .7 * max(soft - saturate(nl), 0.) * skinDirect.color
     * BRDF_Lambert(material.diffuseContribution);
   vec3 bent = normalize(directLight.direction + geometryNormal * .45);
   float through = pow(saturate(dot(geometryViewDir, -bent)), 3.) + .4 * saturate(-nl);
-  reflectedLight.directDiffuse += directLight.color * (through * skinThin) * vec3(.5, .1, .045);
+  reflectedLight.directDiffuse += skinDirect.color * (through * skinThin) * vec3(.5, .1, .045);
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Skin
