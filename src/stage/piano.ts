@@ -1,0 +1,715 @@
+import {
+  BoxGeometry,
+  BufferGeometry,
+  DataTexture,
+  Float32BufferAttribute,
+  FloatType,
+  Group,
+  Mesh,
+  MeshDepthMaterial,
+  MeshPhysicalMaterial,
+  NearestFilter,
+  RGBADepthPacking,
+  RGBAFormat,
+  ShaderChunk,
+  ShapeUtils,
+  Vector2,
+  Vector3,
+} from 'three'
+import type { IUniform } from 'three'
+import type { KeyGlow, Piano } from './parts'
+
+/** The angle that a key turns at full depression, in radians. */
+export const KEY_TRAVEL = 0.0454
+
+const KEYS = 88
+const STEP = 23.5
+const HALF = 26 * STEP
+const GAP = 0.94
+const BLACK_WIDTH = 12.3
+const HEAD = 55.63
+const REAR = 150.85
+const NOTCH = HEAD - 1.05
+const BLACK_OFFSET: Partial<Record<number, number>> = {
+  1: -1.65,
+  3: 1.65,
+  6: -2.35,
+  8: 0,
+  10: 2.35,
+}
+const PIVOT_Y = 0
+const PIVOT_Z = -222
+const WHITE_DROP = 20
+const WHITE_BEVEL = 0.55
+const BLACK_BEVEL = 0.67
+const BLACK_BOTTOM = -20
+const ARC = 3
+const DEG = Math.PI / 180
+/** Inner faces of the cheek blocks. */
+const CHEEK = 614
+
+/** Depth from the front, height and half width along the side profile of a sharp. */
+const NOSE: readonly (readonly [number, number, number])[] = [
+  [HEAD, 0, BLACK_WIDTH / 2],
+  [HEAD + 3.89, 9.2, 5.36],
+  [HEAD + 4.83, 10.8, 5.25],
+  [HEAD + 5.92, 11.78, 5.14],
+  [HEAD + 6.89, 12.32, 5.08],
+  [HEAD + 8.48, 12.55, 5.03],
+  [REAR, 12.55, 5.03],
+]
+
+interface KeyInfo {
+  black: boolean
+  x: number
+  /** The limits of the front of the key. */
+  l: number
+  r: number
+  /** The limits of the stem between the sharps. */
+  a: number
+  b: number
+  /** The nearest naturals below and above, for the glow that spills over; -1 for none. */
+  below: number
+  above: number
+}
+
+/** The rule of `art/instrument/keyboard.py`, which also wrote `keys.json`. */
+function layout(): KeyInfo[] {
+  const keys: KeyInfo[] = []
+  let white = 0
+  for (let i = 0; i < KEYS; i++) {
+    const offset = BLACK_OFFSET[(21 + i) % 12]
+    const seam = white * STEP - HALF
+    if (offset !== undefined) {
+      const x = seam + offset
+      const l = x - BLACK_WIDTH / 2
+      const r = x + BLACK_WIDTH / 2
+      keys.push({ black: true, x, l, r, a: l, b: r, below: -1, above: -1 })
+    } else {
+      const l = seam + GAP / 2
+      const r = seam + STEP - GAP / 2
+      keys.push({ black: false, x: seam + STEP / 2, l, r, a: l, b: r, below: -1, above: -1 })
+      white++
+    }
+  }
+  let last = -1
+  for (let i = 0; i < KEYS; i++) {
+    const key = keys[i]
+    if (key.black) continue
+    if (i > 0 && keys[i - 1].black) key.a = keys[i - 1].r + 0.49
+    if (i < KEYS - 1 && keys[i + 1].black) key.b = keys[i + 1].l - 0.49
+    if (last >= 0) {
+      key.below = last
+      keys[last].above = i
+    }
+    last = i
+  }
+  return keys
+}
+
+interface Builder {
+  key: number
+  centre: number
+  below: number
+  above: number
+  vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number): number
+  copy(i: number, nx: number, ny: number, nz: number): number
+  /** Winds the triangle so that it faces along its vertex normals. */
+  tri(a: number, b: number, c: number): void
+  quad(a: number, b: number, c: number, d: number): void
+  build(): BufferGeometry
+}
+
+function builder(): Builder {
+  const p: number[] = []
+  const n: number[] = []
+  const k: number[] = []
+  const near: number[] = []
+  const index: number[] = []
+  const g: Builder = {
+    key: -1,
+    centre: 0,
+    below: -1,
+    above: -1,
+    vertex(x, y, z, nx, ny, nz) {
+      const len = Math.hypot(nx, ny, nz) || 1
+      p.push(x, y, z)
+      n.push(nx / len, ny / len, nz / len)
+      k.push(g.key, g.centre)
+      near.push(g.below, g.above)
+      return p.length / 3 - 1
+    },
+    copy(i, nx, ny, nz) {
+      return g.vertex(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], nx, ny, nz)
+    },
+    tri(a, b, c) {
+      const ux = p[b * 3] - p[a * 3]
+      const uy = p[b * 3 + 1] - p[a * 3 + 1]
+      const uz = p[b * 3 + 2] - p[a * 3 + 2]
+      const vx = p[c * 3] - p[a * 3]
+      const vy = p[c * 3 + 1] - p[a * 3 + 1]
+      const vz = p[c * 3 + 2] - p[a * 3 + 2]
+      const sx = n[a * 3] + n[b * 3] + n[c * 3]
+      const sy = n[a * 3 + 1] + n[b * 3 + 1] + n[c * 3 + 1]
+      const sz = n[a * 3 + 2] + n[b * 3 + 2] + n[c * 3 + 2]
+      const fx = uy * vz - uz * vy
+      const fy = uz * vx - ux * vz
+      const fz = ux * vy - uy * vx
+      if (fx * sx + fy * sy + fz * sz < 0) index.push(a, c, b)
+      else index.push(a, b, c)
+    },
+    quad(a, b, c, d) {
+      g.tri(a, b, c)
+      g.tri(a, c, d)
+    },
+    build() {
+      const geometry = new BufferGeometry()
+      geometry.setAttribute('position', new Float32BufferAttribute(p, 3))
+      geometry.setAttribute('normal', new Float32BufferAttribute(n, 3))
+      geometry.setAttribute('aKey', new Float32BufferAttribute(k, 2))
+      geometry.setAttribute('aNear', new Float32BufferAttribute(near, 2))
+      geometry.setIndex(index)
+      geometry.computeBoundingSphere()
+      return geometry
+    },
+  }
+  return g
+}
+
+/** A natural with the notches for its sharps, rounded along the top edge. */
+function whiteKey(g: Builder, l: number, r: number, a: number, b: number) {
+  const xs = [l, r]
+  const zs = [0, 0]
+  if (r - b > 1e-6) {
+    xs.push(r, b)
+    zs.push(-NOTCH, -NOTCH)
+  }
+  xs.push(b, a)
+  zs.push(-REAR, -REAR)
+  if (a - l > 1e-6) {
+    xs.push(a, l)
+    zs.push(-NOTCH, -NOTCH)
+  }
+  const m = xs.length
+  let area = 0
+  for (let i = 0; i < m; i++) {
+    const j = (i + 1) % m
+    area += xs[i] * zs[j] - xs[j] * zs[i]
+  }
+  const s = Math.sign(area)
+  // Outward normals of the edges, and the sum of the two at each corner. All corners are square.
+  const ex: number[] = []
+  const ez: number[] = []
+  for (let i = 0; i < m; i++) {
+    const j = (i + 1) % m
+    const dx = xs[j] - xs[i]
+    const dz = zs[j] - zs[i]
+    const len = Math.hypot(dx, dz)
+    ex.push((s * dz) / len)
+    ez.push((-s * dx) / len)
+  }
+  const cx: number[] = []
+  const cz: number[] = []
+  for (let i = 0; i < m; i++) {
+    const h = (i + m - 1) % m
+    cx.push(ex[h] + ex[i])
+    cz.push(ez[h] + ez[i])
+  }
+  for (let i = 0; i < m; i++) {
+    const j = (i + 1) % m
+    let lastI = -1
+    let lastJ = -1
+    for (let step = 0; step <= ARC + 1; step++) {
+      let d = 0
+      let y = -WHITE_DROP
+      let up = 0
+      let out = 1
+      if (step <= ARC) {
+        const phi = (step / ARC) * (Math.PI / 2)
+        d = WHITE_BEVEL * (1 - Math.sin(phi))
+        y = -WHITE_BEVEL * (1 - Math.cos(phi))
+        up = Math.cos(phi)
+        out = Math.sin(phi)
+      }
+      const vi = g.vertex(xs[i] - d * cx[i], y, zs[i] - d * cz[i], ex[i] * out, up, ez[i] * out)
+      const vj = g.vertex(xs[j] - d * cx[j], y, zs[j] - d * cz[j], ex[i] * out, up, ez[i] * out)
+      if (step > 0) g.quad(lastI, lastJ, vj, vi)
+      lastI = vi
+      lastJ = vj
+    }
+  }
+  const contour = xs.map((x, i) =>
+    new Vector2(x - WHITE_BEVEL * cx[i], zs[i] - WHITE_BEVEL * cz[i]))
+  const top = contour.map((v) => g.vertex(v.x, 0, v.y, 0, 1, 0))
+  for (const [p, q, t] of ShapeUtils.triangulateShape(contour, [])) g.tri(top[p], top[q], top[t])
+  // The shadow pass draws back faces, so the key must be closed to cast a clean shadow.
+  const base = xs.map((x, i) => new Vector2(x, zs[i]))
+  const bottom = base.map((v) => g.vertex(v.x, -WHITE_DROP, v.y, 0, -1, 0))
+  for (const [p, q, t] of ShapeUtils.triangulateShape(base, [])) {
+    g.tri(bottom[p], bottom[q], bottom[t])
+  }
+}
+
+/** A sharp swept along its side profile, with rounded long edges and a sloped nose. */
+function blackKey(g: Builder, x: number) {
+  const m = NOSE.length
+  const edgeY: number[] = []
+  const edgeZ: number[] = []
+  for (let j = 0; j < m - 1; j++) {
+    const tz = -(NOSE[j + 1][0] - NOSE[j][0])
+    const ty = NOSE[j + 1][1] - NOSE[j][1]
+    const len = Math.hypot(tz, ty)
+    edgeZ.push(ty / len)
+    edgeY.push(-tz / len)
+  }
+  let previous: number[] = []
+  let front: number[] = []
+  for (let j = 0; j < m; j++) {
+    const [depth, y, h] = NOSE[j]
+    const z = -depth
+    // Average the normals over the nose so the shoulder reads as one rounded surface.
+    const lo = Math.max(0, j - 1)
+    const hi = Math.min(m - 2, j)
+    let ny = edgeY[lo] + edgeY[hi]
+    let nz = edgeZ[lo] + edgeZ[hi]
+    const len = Math.hypot(ny, nz)
+    ny /= len
+    nz /= len
+    const row: number[] = [g.vertex(x - h, BLACK_BOTTOM, z, -1, 0, 0)]
+    for (let side = -1; side <= 1; side += 2) {
+      for (let step = 0; step <= ARC; step++) {
+        const phi = ((side < 0 ? ARC - step : step) / ARC) * (Math.PI / 2)
+        const across = h - BLACK_BEVEL + BLACK_BEVEL * Math.sin(phi)
+        const drop = -BLACK_BEVEL * (1 - Math.cos(phi))
+        const c = Math.cos(phi)
+        row.push(g.vertex(x + side * across, y + drop * ny, z + drop * nz,
+          side * Math.sin(phi), c * ny, c * nz))
+      }
+    }
+    row.push(g.vertex(x + h, BLACK_BOTTOM, z, 1, 0, 0))
+    if (j === 0) front = row
+    for (let k = 0; j > 0 && k + 1 < row.length; k++) {
+      g.quad(previous[k], previous[k + 1], row[k + 1], row[k])
+    }
+    if (j > 0) {
+      const last = row.length - 1
+      g.quad(g.copy(previous[0], 0, -1, 0), g.copy(previous[last], 0, -1, 0),
+        g.copy(row[last], 0, -1, 0), g.copy(row[0], 0, -1, 0))
+    }
+    previous = row
+  }
+  const face = front.map((i) => g.copy(i, 0, 0, 1))
+  const centre = g.vertex(x, BLACK_BOTTOM / 2, -HEAD, 0, 0, 1)
+  for (let k = 0; k < face.length; k++) g.tri(centre, face[k], face[(k + 1) % face.length])
+  // Close the rear and the bottom too, for the back faces that the shadow pass draws.
+  const rear = previous.map((i) => g.copy(i, 0, 0, -1))
+  const back = g.vertex(x, BLACK_BOTTOM / 2, -REAR, 0, 0, -1)
+  for (let k = 0; k < rear.length; k++) g.tri(back, rear[k], rear[(k + 1) % rear.length])
+}
+
+/** A strip along x through a profile of [z, y, normal z, normal y] points. */
+function sweep(g: Builder, profile: readonly number[], x0: number, x1: number) {
+  let lastA = -1
+  let lastB = -1
+  for (let i = 0; i < profile.length; i += 4) {
+    const [z, y, nz, ny] = [profile[i], profile[i + 1], profile[i + 2], profile[i + 3]]
+    const a = g.vertex(x0, y, z, 0, ny, nz)
+    const b = g.vertex(x1, y, z, 0, ny, nz)
+    if (i > 0) g.quad(lastA, lastB, b, a)
+    lastA = a
+    lastB = b
+  }
+}
+
+function arc(cz: number, cy: number, r: number, from: number, to: number, steps: number) {
+  const out: number[] = []
+  for (let i = 0; i <= steps; i++) {
+    const angle = (from + ((to - from) * i) / steps) * DEG
+    const c = Math.cos(angle)
+    const s = Math.sin(angle)
+    out.push(cz + r * c, cy + r * s, c, s)
+  }
+  return out
+}
+
+/** A flat face from one point to another, facing towards the hint (z, y). */
+function line(z0: number, y0: number, z1: number, y1: number, hz: number, hy: number) {
+  let nz = y1 - y0
+  let ny = z0 - z1
+  if (nz * hz + ny * hy < 0) {
+    nz = -nz
+    ny = -ny
+  }
+  return [z0, y0, nz, ny, z1, y1, nz, ny]
+}
+
+const TURN_HEAD = /* glsl */ `
+uniform sampler2D uKeys;
+uniform float uTravel;
+uniform vec2 uPivot;
+attribute vec2 aKey;
+vec2 keyTurn() {
+  float angle = uTravel * texelFetch(uKeys, ivec2(int(aKey.x + .5), 0), 0).a;
+  return vec2(cos(angle), sin(angle));
+}
+`
+// Turning about +x lowers the front, which lies towards +z from the pivot.
+const TURN_NORMAL = /* glsl */ `
+#include <beginnormal_vertex>
+{
+  vec2 turn = keyTurn();
+  objectNormal.yz = vec2(objectNormal.y * turn.x - objectNormal.z * turn.y,
+    objectNormal.y * turn.y + objectNormal.z * turn.x);
+}
+`
+const TURN_VERTEX = /* glsl */ `
+#include <begin_vertex>
+{
+  vec2 turn = keyTurn();
+  vec2 rel = transformed.yz - uPivot;
+  transformed.yz = uPivot + vec2(rel.x * turn.x - rel.y * turn.y, rel.x * turn.y + rel.y * turn.x);
+}
+`
+// The hue of a glow at a strength that saturates, so held and struck keys both read as solid.
+const KEY_GLOW = /* glsl */ `
+vec3 keyGlow(vec3 g) {
+  float peak = max(max(g.r, g.g), g.b);
+  return g / max(peak, 1e-4) * (1. - exp(-5. * peak));
+}
+`
+const GLOW_HEAD = /* glsl */ `
+uniform float uHalf;
+uniform float uSpill;
+attribute vec2 aNear;
+varying vec3 vGlow;
+varying vec3 vSpill;
+varying float vAlong;
+varying float vDepth;
+${KEY_GLOW}
+vec3 nearGlow(float index) {
+  return index > -.5 ? keyGlow(texelFetch(uKeys, ivec2(int(index + .5), 0), 0).rgb) : vec3(0.);
+}
+`
+// A sounding natural spills onto the nearest naturals only, fading out across one key width.
+const GLOW_VERTEX = /* glsl */ `
+{
+  vGlow = texelFetch(uKeys, ivec2(int(aKey.x + .5), 0), 0).rgb;
+  float side = clamp((position.x - aKey.y) / uHalf, -1., 1.);
+  float toAbove = smoothstep(-1., 1., side);
+  float toBelow = 1. - toAbove;
+  vSpill = uSpill * (nearGlow(aNear.x) * toBelow * toBelow
+    + nearGlow(aNear.y) * toAbove * toAbove);
+  vAlong = pow(clamp(-position.z / ${REAR.toFixed(2)}, 0., 1.), .75);
+  vDepth = -position.z;
+}
+`
+const GLOW_FRAGMENT_HEAD = /* glsl */ `
+uniform float uGlowGain;
+uniform float uTint;
+uniform float uWhiten;
+uniform float uFront;
+uniform float uBackStart;
+uniform vec2 uOcclusion;
+varying vec3 vGlow;
+varying vec3 vSpill;
+varying float vAlong;
+varying float vDepth;
+${KEY_GLOW}
+// The light of the notes reaches the key under it and fades out over the next key, whatever its
+// own range. Only the distance along x counts, so the whole length of the key is lit.
+float keyReach(vec3 toLight) {
+  float over = max(abs(dot(toLight, viewMatrix[0].xyz)) - 6., 0.) / 14.;
+  return exp(-over * over);
+}
+`
+// A sounding key takes on the hue of its glow, so a white key turns pale yellow or orange.
+const GLOW_COLOR = /* glsl */ `
+#include <color_fragment>
+{
+  float peak = max(max(vGlow.r, vGlow.g), vGlow.b);
+  vec3 hue = vGlow / max(peak, 1e-4);
+  diffuseColor.rgb *= mix(vec3(1.), hue, clamp(peak * 4., 0., 1.) * uTint);
+}
+`
+// MSAA extrapolates varyings past the front edge, where vAlong dips below 0 and pow would return
+// NaN, so the curve is taken per vertex and the value clamped here. Whitening moves the hue
+// towards its peak, so a white key reads white-hot with a pale tint.
+const GLOW_EMISSION = /* glsl */ `
+#include <emissivemap_fragment>
+{
+  vec3 glow = keyGlow(vGlow) + vSpill;
+  glow = mix(glow, vec3(max(max(glow.r, glow.g), glow.b)), uWhiten);
+  float along = smoothstep(uBackStart, 1., clamp(vAlong, 0., 1.));
+  totalEmissiveRadiance += glow * mix(uFront, 1., along) * uGlowGain;
+}
+`
+/*
+ * Ambient occlusion of the key tops, from the position on the key. Behind the front of the sharps
+ * a natural sits in a channel between two of them, and the last 30 mm sit under the fallboard. The
+ * shadow map cannot show either: both occluders block a wide part of the sky, not one light.
+ */
+const OCCLUSION = /* glsl */ `
+#include <aomap_fragment>
+{
+  float occlusion = (1. - uOcclusion.x * smoothstep(40., 80., vDepth))
+    * (1. - uOcclusion.y * smoothstep(118., 140., vDepth));
+  reflectedLight.directDiffuse *= occlusion;
+  reflectedLight.indirectDiffuse *= occlusion;
+  reflectedLight.directSpecular *= occlusion;
+  reflectedLight.indirectSpecular *= occlusion;
+}
+`
+const POINT_INFO = 'getPointLightInfo( pointLight, geometryPosition, directLight );'
+const POINT_REACH = '\ndirectLight.color *= keyReach(pointLight.position - geometryPosition);'
+
+interface Shader {
+  vertexShader: string
+  fragmentShader: string
+  uniforms: Record<string, IUniform>
+}
+
+type Shared = Record<'uKeys' | 'uTravel' | 'uPivot', IUniform>
+
+interface KeyLook {
+  /** Emission at full glow, and the share of it that runs to white. */
+  gain: number
+  whiten: number
+  /** The share of the glow that tints the albedo. */
+  tint: number
+  /** Emission at the front, and where along the key (0 to 1) it starts to rise to full. */
+  front: number
+  backStart: number
+  /** The glow of a neighbour at the near edge. */
+  spill: number
+  /** Half the width of the key at its front. */
+  half: number
+  /** Occlusion by the sharps either side and by the fallboard. */
+  occlusion: readonly [number, number]
+}
+
+function glowing(material: MeshPhysicalMaterial, shared: Shared, look: KeyLook) {
+  const own = {
+    uGlowGain: { value: look.gain },
+    uWhiten: { value: look.whiten },
+    uTint: { value: look.tint },
+    uFront: { value: look.front },
+    uBackStart: { value: look.backStart },
+    uSpill: { value: look.spill },
+    uHalf: { value: look.half },
+    uOcclusion: { value: new Vector2(look.occlusion[0], look.occlusion[1]) },
+  }
+  material.onBeforeCompile = (shader: Shader) => {
+    Object.assign(shader.uniforms, shared, own)
+    const lights = ShaderChunk.lights_fragment_begin.replace(POINT_INFO,
+      () => POINT_INFO + POINT_REACH)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + TURN_HEAD + GLOW_HEAD)
+      .replace('#include <beginnormal_vertex>', TURN_NORMAL)
+      .replace('#include <begin_vertex>', TURN_VERTEX + GLOW_VERTEX)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + GLOW_FRAGMENT_HEAD)
+      .replace('#include <color_fragment>', GLOW_COLOR)
+      .replace('#include <emissivemap_fragment>', GLOW_EMISSION)
+      .replace('#include <lights_fragment_begin>', () => lights)
+      .replace('#include <aomap_fragment>', OCCLUSION)
+  }
+  return material
+}
+
+const SHEEN_VERTEX_HEAD = /* glsl */ `
+varying float vSheenX;
+`
+const SHEEN_FRAGMENT_HEAD = /* glsl */ `
+uniform vec3 uSheenColor;
+uniform vec3 uSheenDir;
+uniform vec2 uSheenPower;
+uniform float uSheenVary;
+varying float vSheenX;
+`
+/*
+ * There is no environment map, so the broad soft light of the room that a glossy edge mirrors is
+ * added here: a sharp and a wide lobe about one direction, with a level that drifts along x.
+ */
+const SHEEN_FRAGMENT = /* glsl */ `
+#include <emissivemap_fragment>
+{
+  vec3 toEye = isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition);
+  vec3 mirrored = reflect(-toEye, normal);
+  float facing = max(dot(mirrored, normalize((viewMatrix * vec4(uSheenDir, 0.)).xyz)), 0.);
+  float lobe = pow(facing, uSheenPower.x) + .25 * pow(facing, uSheenPower.y);
+  float x = vSheenX;
+  float drift = .5 + .5 * sin(x * .0093 + 1.7 * sin(x * .0041 + .6));
+  totalEmissiveRadiance += uSheenColor * lobe * (1. - uSheenVary * drift);
+}
+`
+
+function sheen(material: MeshPhysicalMaterial, color: readonly [number, number, number],
+  direction: readonly [number, number, number], sharp: number, wide: number, vary: number) {
+  const uniforms = {
+    uSheenColor: { value: new Vector3(...color) },
+    uSheenDir: { value: new Vector3(...direction).normalize() },
+    uSheenPower: { value: new Vector2(sharp, wide) },
+    uSheenVary: { value: vary },
+  }
+  material.onBeforeCompile = (shader: Shader) => {
+    Object.assign(shader.uniforms, uniforms)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + SHEEN_VERTEX_HEAD)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSheenX = position.x;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + SHEEN_FRAGMENT_HEAD)
+      .replace('#include <emissivemap_fragment>', SHEEN_FRAGMENT)
+  }
+  return material
+}
+
+/** The shadow pass must turn the keys too. */
+function turningDepth(shared: Shared) {
+  const material = new MeshDepthMaterial({ depthPacking: RGBADepthPacking })
+  material.onBeforeCompile = (shader: Shader) => {
+    Object.assign(shader.uniforms, shared)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + TURN_HEAD)
+      .replace('#include <begin_vertex>', TURN_VERTEX)
+  }
+  return material
+}
+
+export function createPiano(): Piano {
+  const keys = layout()
+  // Per key: glow in rgb and depression in a.
+  const data = new Float32Array(KEYS * 4)
+  const keyTexture = new DataTexture(data, KEYS, 1, RGBAFormat, FloatType)
+  keyTexture.minFilter = NearestFilter
+  keyTexture.magFilter = NearestFilter
+  keyTexture.needsUpdate = true
+  const shared: Shared = {
+    uKeys: { value: keyTexture },
+    uTravel: { value: KEY_TRAVEL },
+    uPivot: { value: new Vector2(PIVOT_Y, PIVOT_Z) },
+  }
+
+  const whites = builder()
+  const blacks = builder()
+  keys.forEach((key, i) => {
+    const g = key.black ? blacks : whites
+    g.key = i
+    g.centre = key.x
+    g.below = key.below
+    g.above = key.above
+    if (key.black) blackKey(g, key.x)
+    else whiteKey(g, key.l, key.r, key.a, key.b)
+  })
+
+  const ivory = glowing(new MeshPhysicalMaterial({
+    color: 0xe0deda,
+    roughness: 0.5,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.4,
+    specularIntensity: 0.4,
+  }), shared, {
+    gain: 2.2, whiten: 0.45, tint: 0.6, front: 0.8, backStart: 0, spill: 0.4, half: STEP / 2,
+    occlusion: [0.38, 0.72],
+  })
+  // A sounding sharp stays dark: only its back, close to the flare on the lip, catches warm light.
+  const ebony = glowing(new MeshPhysicalMaterial({
+    roughness: 0.26,
+    clearcoat: 1,
+    clearcoatRoughness: 0.1,
+  }), shared, {
+    gain: 0.22, whiten: 0, tint: 0, front: 0.04, backStart: 0.82, spill: 0,
+    half: BLACK_WIDTH / 2, occlusion: [0, 0.35],
+  })
+  // Linear albedo for tops of sRGB (24, 21, 25) to (28, 25, 30) under the concert light.
+  ebony.color.setRGB(0.032, 0.026, 0.027)
+  const depth = turningDepth(shared)
+
+  const lacquer = new MeshPhysicalMaterial({
+    color: 0x070708,
+    roughness: 0.2,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+  })
+  // No diffuse and no specular lobe: the case around the keys reflects nothing, as in the target.
+  const matte = new MeshPhysicalMaterial({
+    color: 0x000000,
+    roughness: 1,
+    specularIntensity: 0,
+  })
+  const lipMaterial = sheen(new MeshPhysicalMaterial({
+    color: 0xd8d8dc,
+    metalness: 1,
+    roughness: 0.22,
+    // A faint base so the edge still reads where nothing reflects in it.
+    emissive: 0x16161a,
+  }), [0.6, 0.6, 0.66], [0, 1, 0.25], 40, 4, 0.55)
+  // The keyslip mirrors a dim, cool room behind the piano, so it only shows from low in front.
+  const slipMaterial = sheen(new MeshPhysicalMaterial({
+    color: 0x030304,
+    roughness: 0.5,
+    specularIntensity: 0.5,
+  }), [0.009, 0.011, 0.016], [0, 0.35, -1], 3, 2, 0.3)
+
+  // The fallboard leans back from the ends of the keys up to the lip, where the notes land.
+  const body = builder()
+  sweep(body, line(-151.9, -8, -160.45, 10.9, 1, 0), -CHEEK, CHEEK)
+  sweep(body, line(-162.59, 12.54, -176, 10.8, 0, 1), -CHEEK, CHEEK)
+  sweep(body, line(-176, 10.8, -330, 10.8, 0, 1), -CHEEK, CHEEK)
+  // The keyslip. Its rounded back edge is lacquer, for one faint line below the keys.
+  const slipEnd = CHEEK + 46
+  const slipEdge = builder()
+  const slip = builder()
+  sweep(body, line(1.4, -28, 1.4, -9.5, -1, 0), -slipEnd, slipEnd)
+  sweep(slipEdge, arc(2.4, -9.5, 1, 180, 90, 4), -slipEnd, slipEnd)
+  sweep(slip, line(2.4, -8.5, 44, -8.5, 0, 1), -slipEnd, slipEnd)
+  sweep(slip, arc(44, -11, 2.5, 90, 0, 8), -slipEnd, slipEnd)
+  sweep(slip, line(46.5, -11, 46.5, -60, 1, 0), -slipEnd, slipEnd)
+  // A round bead 5 mm thick whose top meets the notes at STRIKE_Y.
+  const lip = builder()
+  sweep(lip, arc(-161, 11.5, 2.5, -70, 175, 32), -CHEEK, CHEEK)
+  const cheekGeometry = new BoxGeometry(46, 78, 222.5)
+
+  const object = new Group()
+  object.name = 'piano'
+  const geometries = [whites.build(), blacks.build(), body.build(), lip.build(), cheekGeometry,
+    slipEdge.build(), slip.build()]
+  const parts = [
+    new Mesh(geometries[0], ivory),
+    new Mesh(geometries[1], ebony),
+    new Mesh(geometries[2], matte),
+    new Mesh(geometries[3], lipMaterial),
+    new Mesh(cheekGeometry, lacquer),
+    new Mesh(cheekGeometry, lacquer),
+    new Mesh(geometries[5], lacquer),
+    new Mesh(geometries[6], slipMaterial),
+  ]
+  parts[0].customDepthMaterial = depth
+  parts[1].customDepthMaterial = depth
+  parts[4].position.set(-CHEEK - 23, -21, -64.75)
+  parts[5].position.set(CHEEK + 23, -21, -64.75)
+  for (const part of parts) {
+    part.castShadow = true
+    part.receiveShadow = true
+    object.add(part)
+  }
+
+  return {
+    object,
+    update(travel: Float32Array, glow: KeyGlow) {
+      for (let i = 0; i < KEYS; i++) {
+        data[i * 4] = glow[i * 3] || 0
+        data[i * 4 + 1] = glow[i * 3 + 1] || 0
+        data[i * 4 + 2] = glow[i * 3 + 2] || 0
+        data[i * 4 + 3] = Math.min(1.2, Math.max(0, travel[i * 2] || 0))
+      }
+      keyTexture.needsUpdate = true
+    },
+    dispose() {
+      for (const geometry of geometries) geometry.dispose()
+      for (const material of [ivory, ebony, depth, lacquer, matte, lipMaterial, slipMaterial]) {
+        material.dispose()
+      }
+      keyTexture.dispose()
+    },
+  }
+}

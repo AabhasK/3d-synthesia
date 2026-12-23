@@ -1,0 +1,17 @@
+Hand model: license and attribution notice
+
+Base mesh: "Hand - Realistic"
+Author: Dan Ulrich
+Collection: Blender Studio Human Base Meshes
+Source: https://www.blender.org/download/demo-files/#assets
+License: CC0 1.0 Universal (public domain dedication)
+License URL: https://creativecommons.org/publicdomain/zero/1.0/
+
+The author has waived all rights to the mesh. No credit is required. We give
+it anyway.
+
+Changes made by OpenPiano
+- Added a skeleton (armature) to the base mesh.
+- Added skinning weights for the skeleton.
+- Added surface channels used by the renderer.
+- The left hand is a mirror of the right hand.

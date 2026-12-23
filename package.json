@@ -1,0 +1,37 @@
+{
+  "name": "piano-visualizer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Watch two hands play any MIDI file on a piano in the browser.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.8.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:stage": "vite --config src/stage/dev/vite.config.ts",
+    "build": "pnpm check && vite build",
+    "preview": "vite preview",
+    "check": "tsc --noEmit",
+    "test": "node --import tsx --test tests/library.test.mjs",
+    "test:browser": "node tests/player.mjs"
+  },
+  "dependencies": {
+    "@openpiano/audio": "workspace:*",
+    "@openpiano/fingering": "workspace:*",
+    "@openpiano/motion": "workspace:*",
+    "@openpiano/score": "workspace:*",
+    "lucide": "catalog:",
+    "three": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/three": "catalog:",
+    "playwright": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

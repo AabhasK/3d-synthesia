@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Piano</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23030408'/%3E%3Cpath fill='%23eeeaf8' d='M6 6h5v20H6zm8 0h5v20h-5zm8 0h5v20h-5z'/%3E%3Cpath fill='%23030408' d='M9 5h7v13H9zm8 0h7v13h-7z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <canvas></canvas>
+    <main>
+      <h1>What should I play?</h1>
+      <p>Choose a piece, or drop any MIDI file onto the piano.</p>
+      <input
+        type="search"
+        placeholder="Search by title or composer"
+        aria-label="Search by title or composer"
+      />
+      <button id="open">Open a MIDI file</button
+      ><input type="file" accept=".mid,.midi,audio/midi" hidden />
+      <section></section>
+    </main>
+    <button id="credits">Credits</button>
+    <dialog>
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <article></article>
+    </dialog>
+    <footer hidden>
+      <input id="position" type="range" min="0" step="any" value="0" aria-label="Position" />
+      <nav>
+        <button id="back" aria-label="Back to song selection">
+          <i data-lucide="arrow-left"></i>
+        </button>
+        <div id="track">
+          <em></em>
+          <div></div>
+        </div>
+        <button id="play" aria-label="Play or pause"><i data-lucide="play"></i></button>
+        <button id="mute" aria-label="Mute"><i data-lucide="volume-2"></i></button>
+        <input
+          id="volume"
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value=".85"
+          aria-label="Volume"
+        />
+        <div id="looks"></div>
+        <button id="full" aria-label="Full screen"><i data-lucide="maximize"></i></button>
+      </nav>
+    </footer>
+    <output role="status" hidden></output>
+    <aside hidden>Let go, and I will play it</aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

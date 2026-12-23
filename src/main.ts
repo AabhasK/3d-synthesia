@@ -1,0 +1,347 @@
+import './style.css'
+import credits from './credits.html?raw'
+import { statistics } from './statistics'
+import { Piano } from '@openpiano/audio'
+import { pieces, pieceUrl, pieceId, searchPieces, type Piece } from '@openpiano/score'
+import {
+  createIcons,
+  ArrowLeft,
+  Play,
+  Pause,
+  Maximize,
+  Shirt,
+  Lamp,
+  Droplet,
+  Camera,
+  Volume2,
+} from 'lucide'
+import { cameras, clothes, lightings, palettes, defaultLook, type Stage } from './contract'
+import type { WorkerResponse } from '../engine/apps/web/src/workers/read.worker'
+
+const get = <T extends HTMLElement = HTMLElement>(selector: string) =>
+  document.querySelector<T>(selector)!
+const main = get('main'),
+  footer = get('footer'),
+  list = get('section')
+const search = get<HTMLInputElement>('input[type=search]')
+const file = get<HTMLInputElement>('input[type=file]')
+const position = get<HTMLInputElement>('#position'),
+  volume = get<HTMLInputElement>('#volume')
+const canvas = get<HTMLCanvasElement>('canvas'),
+  status = get('output')
+const dialog = get<HTMLDialogElement>('dialog')
+const piano = new Piano()
+const counter = statistics()
+const look = { ...defaultLook }
+let stage: Stage | undefined
+let generation = 0,
+  timer = 0,
+  idle = 0
+let worker: Worker | undefined
+const icons = { ArrowLeft, Play, Pause, Maximize, Shirt, Lamp, Droplet, Camera, Volume2 }
+let current: Piece | undefined
+let scale = 1,
+  sampleStart = 0,
+  frames = 0
+function notify(text = '', delay = 0) {
+  clearTimeout(timer)
+  status.textContent = text
+  status.hidden = !text
+  if (delay) timer = window.setTimeout(() => notify(), delay)
+}
+function resize() {
+  stage?.size(innerWidth, innerHeight, Math.min(devicePixelRatio, 1.5) * scale)
+}
+window.addEventListener('resize', resize)
+const ready = import('./stage/index')
+  .then(async ({ createStage }) => {
+    stage = await createStage(canvas, look)
+    resize()
+    counter?.ready()
+  })
+  .catch((error) => {
+    console.error(error)
+    return String(error)
+  })
+const featured = [141, 88, 29, 303, 41, 192, 103, 286, 15, 121, 80, 195, 231, 252]
+// Let the final notes and hall reflections decay before advancing to another piece.
+const releaseTailSeconds = 4
+function clock(t: number) {
+  return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
+}
+function group(title: string, items: Piece[], intro = false) {
+  const heading = document.createElement('h2')
+  heading.textContent = title
+  list.append(heading)
+  for (const item of items) {
+    const button = document.createElement('button'),
+      info = document.createElement('small')
+    info.textContent = intro ? item.composer : clock(item.seconds)
+    button.append(item.title, info)
+    button.onclick = () => void load(item)
+    list.append(button)
+  }
+}
+function render() {
+  list.replaceChildren()
+  if (!search.value.trim())
+    group(
+      'To begin with',
+      featured.map((id) => pieces.find((p) => Number(pieceId(p)) === id)!),
+      true,
+    )
+  const matches = searchPieces(pieces, search.value)
+  for (const [name, items] of Object.entries(Object.groupBy(matches, (p) => p.composer)))
+    group(name, items!)
+  if (!matches.length) group('No pieces found', [])
+  main.scrollTop = 0
+}
+search.oninput = render
+render()
+get('#open').onclick = () => file.click()
+file.onchange = () => {
+  if (file.files?.[0]) void load(file.files[0])
+  file.value = ''
+}
+const aside = get('aside')
+window.ondragover = (e) => {
+  e.preventDefault()
+  aside.hidden = false
+}
+window.ondragleave = (e) => {
+  if (!e.relatedTarget) aside.hidden = true
+}
+window.ondrop = (e) => {
+  e.preventDefault()
+  aside.hidden = true
+  const dropped = e.dataTransfer?.files[0]
+  if (dropped) void load(dropped)
+}
+get('#credits').onclick = () => {
+  get('article').innerHTML = credits
+  if (import.meta.env.VITE_VISITS === '1')
+    get('article').insertAdjacentHTML(
+      'beforeend',
+      '<h2>Visit statistics</h2><p>We count visits by hour, country, device, referring site, load time and time spent here. Your browser remembers the last visit day and reports how many days have passed. We count library plays, listening time and chosen looks. For your own files we count only opens and listening time. Names and files stay on your device. The counter uses no cookies or visitor IDs and stores no IP addresses. Global Privacy Control and Do Not Track disable counting.</p>',
+    )
+  dialog.showModal()
+}
+function library() {
+  counter?.stop()
+  generation++
+  worker?.terminate()
+  piano.pause()
+  notify()
+  main.hidden = get('#credits').hidden = false
+  footer.hidden = true
+  wake()
+  closeMenus()
+  document.title = 'Piano'
+}
+get('#back').onclick = library
+function parse(bytes: ArrayBuffer, name: string) {
+  return new Promise<Exclude<WorkerResponse, { error: string }>>((resolve, reject) => {
+    const reader = new Worker(new URL('../engine/apps/web/src/workers/read.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+    worker = reader
+    reader.onerror = () => {
+      reader.terminate()
+      reject(Error('Cannot read this MIDI file.'))
+    }
+    reader.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
+      reader.terminate()
+      if ('error' in data) reject(Error(data.error))
+      else resolve(data)
+    }
+    reader.postMessage({ bytes, name }, [bytes])
+  })
+}
+async function load(source: Piece | File) {
+  library()
+  dialog.close()
+  const id = generation
+  piano.unlock()
+  notify('Preparing the piano…')
+  try {
+    const data = source instanceof File ? source : await fetch(pieceUrl(source))
+    if (data instanceof Response && !data.ok) throw Error('This piece could not be loaded.')
+    const bytes = await data.arrayBuffer()
+    if (id !== generation) return
+    const title = source instanceof File ? source.name : source.title
+    const [result, error] = await Promise.all([parse(bytes, title), ready])
+    if (id !== generation) return
+    if (!stage) throw Error(error || 'The piano needs WebGL 2.')
+    stage.setNotes(result.notes)
+    const duration = result.score.duration + releaseTailSeconds
+    piano.load({ ...result.score, duration }, true)
+    position.max = String(duration)
+    position.value = '0'
+    position.removeAttribute('aria-valuetext')
+    current = source instanceof File ? undefined : source
+    counter?.start(current ? pieceId(current) : 'local', duration, look)
+    document.title = title + ' · ' + (current?.composer ?? 'Piano')
+    get('#track em').textContent = title
+    sampleStart = performance.now()
+    frames = 0
+    main.hidden = get('#credits').hidden = true
+    footer.hidden = false
+    wake()
+    await piano.play()
+    if (id === generation) notify()
+  } catch (e) {
+    if (id === generation) {
+      library()
+      notify(e instanceof Error ? e.message : 'Cannot play this file.', 5500)
+    }
+  }
+}
+function toggle() {
+  if (footer.hidden) return
+  if (piano.playing) piano.pause()
+  else {
+    if (piano.time >= Number(position.max) - 0.01) piano.seek(0)
+    void piano.play().catch(() => notify('Cannot play audio.', 3000))
+  }
+  wake()
+}
+get('#play').onclick = toggle
+canvas.onclick = () => {
+  if (!document.body.classList.contains('idle')) toggle()
+  wake()
+}
+function updateRange(input: HTMLInputElement) {
+  input.style.setProperty('--progress', (100 * input.valueAsNumber) / Number(input.max) + '%')
+}
+let savedVolume = 0.85
+volume.oninput = () => {
+  piano.volume = volume.valueAsNumber
+  updateRange(volume)
+  get('#mute').setAttribute('aria-pressed', String(!piano.volume))
+}
+get('#mute').onclick = () => {
+  if (volume.valueAsNumber) savedVolume = volume.valueAsNumber
+  volume.valueAsNumber = volume.valueAsNumber ? 0 : savedVolume
+  volume.dispatchEvent(new Event('input'))
+}
+updateRange(volume)
+piano.volume = 0.85
+position.oninput = () => piano.seek(position.valueAsNumber)
+get('#full').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  } catch {
+    notify('Fullscreen unavailable', 2500)
+  }
+}
+function closeMenus() {
+  document.querySelectorAll<HTMLElement>('[role=menu]').forEach((menu) => (menu.hidden = true))
+  document
+    .querySelectorAll('[aria-expanded]')
+    .forEach((b) => b.setAttribute('aria-expanded', 'false'))
+}
+for (const [key, label, icon, choices] of [
+  ['clothes', 'Clothes', 'shirt', clothes],
+  ['lighting', 'Lighting', 'lamp', lightings],
+  ['palette', 'Colour of the notes', 'droplet', palettes],
+  ['camera', 'Camera', 'camera', cameras],
+] as const) {
+  const button = document.createElement('button'),
+    menu = document.createElement('div')
+  button.setAttribute('aria-label', label)
+  button.title = label
+  button.innerHTML = '<i data-lucide="' + icon + '"></i>'
+  menu.role = 'menu'
+  menu.hidden = true
+  button.onclick = () => {
+    const show = menu.hidden
+    closeMenus()
+    menu.hidden = !show
+    button.setAttribute('aria-expanded', String(show))
+  }
+  for (const [value, text] of choices) {
+    const option = document.createElement('button')
+    option.role = 'menuitemradio'
+    option.textContent = text
+    option.setAttribute('aria-checked', String(value === look[key]))
+    option.onclick = () => {
+      Object.assign(look, { [key]: value })
+      counter?.settings(look)
+      stage?.setLook({ [key]: value })
+      for (const child of menu.children)
+        child.setAttribute('aria-checked', String(child === option))
+      closeMenus()
+      button.focus()
+    }
+    menu.append(option)
+  }
+  get('#looks').append(button, menu)
+}
+createIcons({ icons })
+window.addEventListener('pointerdown', (e) => {
+  if (!get('#looks').contains(e.target as Node)) closeMenus()
+})
+window.onkeydown = (e) => {
+  if (dialog.open) return
+  if (e.key === 'Escape') {
+    if (document.querySelector('[role=menu]:not([hidden])')) closeMenus()
+    else library()
+  }
+  if (footer.hidden || e.target instanceof HTMLInputElement) return
+  if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) {
+    e.preventDefault()
+    toggle()
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+    piano.seek(Math.max(0, Math.min(+position.max, piano.time + (e.key === 'ArrowLeft' ? -5 : 5))))
+}
+function wake() {
+  document.body.classList.remove('idle')
+  clearTimeout(idle)
+  if (!footer.hidden)
+    idle = window.setTimeout(() => {
+      if (piano.playing && !document.querySelector('[role=menu]:not([hidden])'))
+        document.body.classList.add('idle')
+      else wake()
+    }, 2600)
+}
+window.onpointermove = wake
+let last = false
+function draw() {
+  if (!footer.hidden) {
+    const t = piano.time
+    counter?.tick(piano.playing)
+    stage?.frame(t, piano.playing)
+    position.value = String(t)
+    updateRange(position)
+    const elapsed = clock(t) + ' / ' + clock(+position.max)
+    if (position.getAttribute('aria-valuetext') !== elapsed) {
+      position.setAttribute('aria-valuetext', elapsed)
+      get('#track div').textContent = (current ? current.composer + ' · ' : '') + elapsed
+    }
+    if (++frames === 90) {
+      const now = performance.now(),
+        ms = (now - sampleStart) / frames
+      const next = Math.max(0.5, Math.min(1, scale + (ms > 28 ? -0.1 : ms < 18 ? 0.05 : 0)))
+      if (next !== scale && !document.hidden) {
+        scale = next
+        resize()
+      }
+      sampleStart = now
+      frames = 0
+    }
+    if (last && !piano.playing && current && t >= +position.max - 0.01) {
+      const others = pieces.filter((p) => p !== current)
+      void load(others[Math.floor(Math.random() * others.length)])
+    }
+    if (last !== piano.playing) {
+      last = piano.playing
+      get('#play').innerHTML = last ? '<i data-lucide="pause"></i>' : '<i data-lucide="play"></i>'
+      createIcons({ icons })
+      wake()
+    }
+  }
+  requestAnimationFrame(draw)
+}
+draw()

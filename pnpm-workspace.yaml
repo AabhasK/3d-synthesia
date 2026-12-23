@@ -1,0 +1,23 @@
+# The engine is an unmodified submodule. Only the packages that this app uses join the workspace.
+packages:
+  - engine/packages/score
+  - engine/packages/fingering
+  - engine/packages/motion
+  - engine/packages/audio
+
+catalog:
+  '@fontsource-variable/dm-sans': ^5.3.1
+  '@fontsource-variable/newsreader': ^5.3.1
+  '@modelcontextprotocol/sdk': ^1.32.2
+  '@types/node': ^26.6.12
+  '@types/three': ^0.187.0
+  '@types/ws': ^8.18.1
+  lucide: ^1.91.0
+  mediabunny: ^1.66.7
+  playwright: ^1.66.0
+  prettier: ^3.10.2
+  three: ^0.187.0
+  tsx: ^4.23.16
+  typescript: ^7.0.2
+  vite: ^8.4.2
+  ws: ^8.23.2

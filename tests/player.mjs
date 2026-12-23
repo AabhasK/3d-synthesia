@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { once } from 'node:events'
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
+let browser
+try {
+  // Set PLAYWRIGHT_CHANNEL to chrome or msedge to use an installed browser.
+  browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(45000)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text())
+  })
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port
+  await page.goto(origin)
+  const search = page.getByRole('searchbox')
+  await search.fill('debussy clair')
+  const piece = page.getByRole('button', { name: /Clair de lune/ }).first()
+  await piece.click()
+  const position = page.getByRole('slider', { name: 'Position' })
+  await position.waitFor({ state: 'visible' })
+  await page.waitForFunction(() => document.querySelector('#position').valueAsNumber > 0.5)
+  await page.getByRole('button', { name: 'Play or pause' }).click()
+  for (const [name, choice] of [
+    ['Camera', 'Close'],
+    ['Clothes', 'Sweater'],
+    ['Lighting', 'Morning'],
+    ['Colour of the notes', 'Aurora'],
+  ]) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await page.getByRole('menuitemradio', { name: choice, exact: true }).click()
+    assert.equal(
+      await page
+        .locator('[role=menuitemradio][aria-checked=true]')
+        .filter({ hasText: choice })
+        .count(),
+      1,
+    )
+  }
+  await page.getByRole('button', { name: 'Back to song selection' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page
+    .locator('input[type=file]')
+    .setInputFiles(
+      fileURLToPath(new URL('../engine/public/music/classics/041.mid', import.meta.url)),
+    )
+  await position.waitFor({ state: 'visible' })
+  await page.waitForFunction(() => document.querySelector('#position').valueAsNumber > 0.5)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  assert.deepEqual(errors, [])
+  console.log('Built-in playback, appearance menus and local MIDI passed.')
+} finally {
+  await browser?.close()
+  const stopped = once(server.httpServer, 'close')
+  server.httpServer.close()
+  await stopped
+}
