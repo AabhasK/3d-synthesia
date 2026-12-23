@@ -1,0 +1,5 @@
+data/
+lib/
+set.npz
+__pycache__/
+*.log
