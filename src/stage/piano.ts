@@ -43,7 +43,8 @@ const PIVOT_Y = 0
 const PIVOT_Z = -222
 const WHITE_DROP = 20
 const WHITE_BEVEL = 0.55
-const BLACK_BEVEL = 1.3
+const BLACK_BEVEL = 1.15
+const CROWN = 0.16
 const BLACK_BOTTOM = -20
 const ARC = 3
 const BLACK_ARC = 5
@@ -54,15 +55,21 @@ const LIP_SCALE = 2
 const DEG = Math.PI / 180
 /** Inner faces of the cheek blocks. */
 const CHEEK = 614
+const CHEEK_WIDTH = 36
+const SLIP_FRONT = 36.5
 
 /** Depth from the front, height and half width along the side profile of a sharp. */
 const NOSE: readonly (readonly [number, number, number])[] = [
   [HEAD, 0, BLACK_WIDTH / 2],
-  [HEAD + 3.89, 9.2, 5.36],
+  [HEAD + 1.92, 4.55, 5.76],
+  [HEAD + 3.75, 8.91, 5.4],
+  [HEAD + 4.18, 9.82, 5.32],
   [HEAD + 4.83, 10.8, 5.25],
   [HEAD + 5.92, 11.78, 5.14],
   [HEAD + 6.89, 12.32, 5.08],
+  [HEAD + 7.65, 12.5, 5.04],
   [HEAD + 8.48, 12.55, 5.03],
+  [HEAD + 10, 12.55, 5.03],
   [REAR, 12.55, 5.03],
 ]
 
@@ -251,8 +258,9 @@ function whiteKey(g: Builder, l: number, r: number, a: number, b: number) {
       lastJ = vj
     }
   }
-  const contour = xs.map((x, i) =>
-    new Vector2(x - WHITE_BEVEL * cx[i], zs[i] - WHITE_BEVEL * cz[i]))
+  const contour = xs.map(
+    (x, i) => new Vector2(x - WHITE_BEVEL * cx[i], zs[i] - WHITE_BEVEL * cz[i]),
+  )
   const top = contour.map((v) => g.vertex(v.x, 0, v.y, 0, 1, 0))
   for (const [p, q, t] of ShapeUtils.triangulateShape(contour, [])) g.tri(top[p], top[q], top[t])
   // The shadow pass draws back faces, so the key must be closed to cast a clean shadow.
@@ -289,14 +297,32 @@ function blackKey(g: Builder, x: number) {
     ny /= len
     nz /= len
     const row: number[] = [g.vertex(x - h, BLACK_BOTTOM, z, -1, 0, 0)]
+    // Keep the centre at the original playing height. The crown slopes into a
+    // circular shoulder whose tangent matches the parabola at the join.
+    const flat = h - BLACK_BEVEL
+    const slope = (2 * CROWN) / flat
+    const phi0 = Math.atan(slope)
+    const radius = BLACK_BEVEL / (1 - Math.sin(phi0))
     for (let side = -1; side <= 1; side += 2) {
-      for (let step = 0; step <= BLACK_ARC; step++) {
-        const phi = ((side < 0 ? BLACK_ARC - step : step) / BLACK_ARC) * (Math.PI / 2)
-        const across = h - BLACK_BEVEL + BLACK_BEVEL * Math.sin(phi)
-        const drop = -BLACK_BEVEL * (1 - Math.cos(phi))
+      const steps = BLACK_ARC + 3
+      for (let k = side < 0 ? 0 : 1; k <= steps; k++) {
+        const j = side < 0 ? steps - k : k
+        const u = Math.min(j / 3, 1)
+        const phi =
+          j <= 3 ? Math.atan(u * slope) : phi0 + ((j - 3) / BLACK_ARC) * (Math.PI / 2 - phi0)
+        const across = j <= 3 ? flat * u : h - radius * (1 - Math.sin(phi))
+        const drop = j <= 3 ? CROWN * u * u : CROWN + radius * (Math.cos(phi0) - Math.cos(phi))
         const c = Math.cos(phi)
-        row.push(g.vertex(x + side * across, y + drop * ny, z + drop * nz,
-          side * Math.sin(phi), c * ny, c * nz))
+        row.push(
+          g.vertex(
+            x + side * across,
+            y - drop * ny,
+            z - drop * nz,
+            side * Math.sin(phi),
+            c * ny,
+            c * nz,
+          ),
+        )
       }
     }
     row.push(g.vertex(x + h, BLACK_BOTTOM, z, 1, 0, 0))
@@ -306,8 +332,12 @@ function blackKey(g: Builder, x: number) {
     }
     if (j > 0) {
       const last = row.length - 1
-      g.quad(g.copy(previous[0], 0, -1, 0), g.copy(previous[last], 0, -1, 0),
-        g.copy(row[last], 0, -1, 0), g.copy(row[0], 0, -1, 0))
+      g.quad(
+        g.copy(previous[0], 0, -1, 0),
+        g.copy(previous[last], 0, -1, 0),
+        g.copy(row[last], 0, -1, 0),
+        g.copy(row[0], 0, -1, 0),
+      )
     }
     previous = row
   }
@@ -318,6 +348,49 @@ function blackKey(g: Builder, x: number) {
   const rear = previous.map((i) => g.copy(i, 0, 0, -1))
   const back = g.vertex(x, BLACK_BOTTOM / 2, -REAR, 0, 0, -1)
   for (let k = 0; k < rear.length; k++) g.tri(back, rear[k], rear[(k + 1) % rear.length])
+}
+
+/** A lacquered end block. The front is low beside the naturals, then the
+ * upper face climbs to the height of the rail behind the sharps. */
+function cheekBlock() {
+  const rear = -176
+  const bottom = -60
+  const rise = 13
+  const radius = 2.8
+  const half = new Vector3(CHEEK_WIDTH / 2, 31, (SLIP_FRONT - rear) / 2)
+  const inner = half.clone().addScalar(-radius)
+  const lower = inner.clone().negate()
+  const geometry = new BoxGeometry(2 * half.x, 2 * half.y, 2 * half.z, 9, 9, 9)
+  const position = geometry.getAttribute('position')
+  const normal = geometry.getAttribute('normal')
+  const p = new Vector3()
+  const n = new Vector3()
+  // Redistribute each face grid onto four bevel intervals at either end.
+  function inset(v: number, h: number) {
+    const u = Math.round((v / h + 1) * 4.5)
+    return (u < 5 ? -1 : 1) * (h - (radius * Math.min(u, 9 - u)) / 4)
+  }
+  for (let i = 0; i < position.count; i++) {
+    p.set(
+      inset(position.getX(i), half.x),
+      inset(position.getY(i), half.y),
+      inset(position.getZ(i), half.z),
+    )
+    n.copy(p)
+    p.clamp(lower, inner)
+    n.sub(p).normalize()
+    p.addScaledVector(n, radius)
+    const z = p.z + (SLIP_FRONT + rear) / 2
+    const t = Math.min(1, Math.max(0, (-z - 10) / 150))
+    const lift = rise * t * t * (3 - 2 * t)
+    const fraction = 0.5 + p.y / (2 * half.y)
+    const ny = n.y / (1 + lift / (2 * half.y))
+    n.set(n.x, ny, n.z + (ny * fraction * rise * 6 * t * (1 - t)) / 150).normalize()
+    normal.setXYZ(i, n.x, n.y, n.z)
+    position.setXYZ(i, p.x, bottom + fraction * (2 * half.y + lift), z)
+  }
+  geometry.computeBoundingSphere()
+  return geometry
 }
 
 /** A strip along x through a profile of [z, y, normal z, normal y] points. */
@@ -534,8 +607,10 @@ function glowing(material: MeshPhysicalMaterial, shared: Shared, look: KeyLook) 
   }
   material.onBeforeCompile = (shader: Shader) => {
     Object.assign(shader.uniforms, shared, own)
-    const lights = ShaderChunk.lights_fragment_begin.replace(POINT_INFO,
-      () => POINT_INFO + POINT_REACH)
+    const lights = ShaderChunk.lights_fragment_begin.replace(
+      POINT_INFO,
+      () => POINT_INFO + POINT_REACH,
+    )
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + TURN_HEAD + GLOW_HEAD)
       .replace('#include <beginnormal_vertex>', TURN_NORMAL)
@@ -577,9 +652,15 @@ const SHEEN_FRAGMENT = /* glsl */ `
 }
 `
 
-function sheen(material: MeshPhysicalMaterial, color: readonly [number, number, number],
-  direction: readonly [number, number, number], sharp: number, wide: number, vary: number,
-  extend?: (shader: Shader) => void) {
+function sheen(
+  material: MeshPhysicalMaterial,
+  color: readonly [number, number, number],
+  direction: readonly [number, number, number],
+  sharp: number,
+  wide: number,
+  vary: number,
+  extend?: (shader: Shader) => void,
+) {
   const uniforms = {
     uSheenColor: { value: new Vector3(...color) },
     uSheenDir: { value: new Vector3(...direction).normalize() },
@@ -641,8 +722,8 @@ const SLIP_PANEL = /* glsl */ `
       vec3 room = vec3(1.);
     #endif
     // Only the flat top mirrors it; the front of the slip faces the player.
-    float top = 1. - smoothstep(42., 45., vSlip.z);
-    totalEmissiveRadiance += room * vec3(.1, .12, .15) * along * up * top;
+    float top = 1. - smoothstep(31., 35., vSlip.z);
+    totalEmissiveRadiance += room * vec3(.045, .052, .067) * along * up * top;
   }
 }
 `
@@ -699,34 +780,58 @@ export function createPiano(): Piano {
   })
 
   // The glow runs white-hot under the strike line and is gone by the middle of the key.
-  const ivory = glowing(new MeshPhysicalMaterial({
-    color: 0xe0deda,
-    roughness: 0.5,
-    clearcoat: 0.12,
-    clearcoatRoughness: 0.4,
-    specularIntensity: 0.4,
-  }), shared, {
-    gain: 3, whiten: 0.75, tint: 0.6, front: 0, fall: [60, 150], edge: [0, 0, 0], spill: 0.4,
-    half: STEP / 2, occlusion: [0.38, 0.72],
-  })
+  const ivory = glowing(
+    new MeshPhysicalMaterial({
+      color: 0xe0deda,
+      roughness: 0.5,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.4,
+      specularIntensity: 0.4,
+    }),
+    shared,
+    {
+      gain: 3,
+      whiten: 0.75,
+      tint: 0.6,
+      front: 0,
+      fall: [60, 150],
+      edge: [0, 0, 0],
+      spill: 0.4,
+      half: STEP / 2,
+      occlusion: [0.38, 0.72],
+    },
+  )
   // A sounding sharp stays dark: only its back, close to the flare on the lip, catches warm light.
-  const ebony = glowing(new MeshPhysicalMaterial({
-    roughness: 0.26,
-    clearcoat: 1,
-    clearcoatRoughness: 0.1,
-  }), shared, {
-    gain: 0.22, whiten: 0, tint: 0, front: 0.04, fall: [112, REAR], edge: [0.022, 0.022, 0.026],
-    spill: 0, half: BLACK_WIDTH / 2, occlusion: [0, 0.35],
-  })
+  const ebony = glowing(
+    new MeshPhysicalMaterial({
+      roughness: 0.39,
+      specularIntensity: 0.48,
+      clearcoat: 0.21,
+      clearcoatRoughness: 0.32,
+    }),
+    shared,
+    {
+      gain: 0.22,
+      whiten: 0,
+      tint: 0,
+      front: 0.04,
+      fall: [112, REAR],
+      edge: [0.003, 0.0032, 0.004],
+      spill: 0,
+      half: BLACK_WIDTH / 2,
+      occlusion: [0, 0.35],
+    },
+  )
   // Linear albedo for tops of sRGB (24, 21, 25) to (28, 25, 30) under the concert light.
   ebony.color.setRGB(0.032, 0.026, 0.027)
   const depth = turningDepth(shared)
 
   const lacquer = new MeshPhysicalMaterial({
     color: 0x070708,
-    roughness: 0.2,
-    clearcoat: 1,
-    clearcoatRoughness: 0.05,
+    roughness: 0.31,
+    specularIntensity: 0.34,
+    clearcoat: 0.26,
+    clearcoatRoughness: 0.27,
   })
   // No diffuse and no specular lobe: the case around the keys stays black under any light.
   const matte = new MeshPhysicalMaterial({
@@ -736,36 +841,52 @@ export function createPiano(): Piano {
   })
   const lipUniforms = {
     uLipGlow: { value: lipTexture },
-    uLipCap: { value: 0.18 },
+    uLipCap: { value: 0.085 },
     uLipGain: { value: 0.9 },
   }
-  const lipMaterial = sheen(new MeshPhysicalMaterial({
-    color: 0xd8d8dc,
-    metalness: 1,
-    roughness: 0.22,
-    // A faint base so the edge still reads where nothing reflects in it.
-    emissive: 0x16161a,
-  }), [0.6, 0.6, 0.66], [0, 1, 0.25], 40, 4, 0.55, (shader) => {
-    Object.assign(shader.uniforms, lipUniforms)
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + LIP_HEAD)
-      .replace('#include <lights_fragment_end>', LIP_LIGHT)
-  })
+  const lipMaterial = sheen(
+    new MeshPhysicalMaterial({
+      color: 0x91939c,
+      metalness: 1,
+      roughness: 0.22,
+      // A faint base so the edge still reads where nothing reflects in it.
+      emissive: 0x16161a,
+    }),
+    [0.24, 0.25, 0.29],
+    [0, 1, 0.25],
+    72,
+    13,
+    0.48,
+    (shader) => {
+      Object.assign(shader.uniforms, lipUniforms)
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + LIP_HEAD)
+        .replace('#include <lights_fragment_end>', LIP_LIGHT)
+    },
+  )
   // The keyslip is polished and mirrors a soft panel that stands far behind the piano, so it stays
   // black from above and shows a long cool streak from low at the side. It has no specular lobe of
   // its own: the key light above would turn its broad top grey.
-  const slipMaterial = sheen(new MeshPhysicalMaterial({
-    color: 0x030304,
-    roughness: 1,
-    specularIntensity: 0,
-  }), [0.009, 0.011, 0.016], [0, 0.35, -1], 3, 2, 0.3, (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSlip = position;')
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
-      .replace('#include <lights_fragment_end>', SLIP_PANEL)
-  })
+  const slipMaterial = sheen(
+    new MeshPhysicalMaterial({
+      color: 0x030304,
+      roughness: 1,
+      specularIntensity: 0,
+    }),
+    [0.009, 0.011, 0.016],
+    [0, 0.35, -1],
+    3,
+    2,
+    0.3,
+    (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSlip = position;')
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
+        .replace('#include <lights_fragment_end>', SLIP_PANEL)
+    },
+  )
   const feltMaterial = new MeshPhysicalMaterial({
     color: 0x5a0a0c,
     roughness: 1,
@@ -784,29 +905,47 @@ export function createPiano(): Piano {
   // A strip of dark red felt lies along the backs of the white keys.
   const felt = builder()
   sweep(felt, line(-151.9, -8, -156.65, 2.5, 1, 0), -CHEEK, CHEEK)
-  sweep(body, line(-156.65, 2.5, -160.45, 10.9, 1, 0), -CHEEK, CHEEK)
-  sweep(body, line(-162.59, 12.54, -176, 10.8, 0, 1), -CHEEK, CHEEK)
+  // Only the crest of the rolled brass rail catches light. Its highest
+  // point stays at the strike line (z = -161, y = 14).
+  const lip = builder()
+  const crest = arc(-161, 12.85, 1.15, 0, 180, 16)
+  sweep(lip, crest, -CHEEK, CHEEK)
+  sweep(body, line(-156.65, 2.5, -159.85, 12.85, 1, 0), -CHEEK, CHEEK)
+  sweep(body, line(-162.15, 12.85, -176, 10.8, 0, 1), -CHEEK, CHEEK)
   sweep(body, line(-176, 10.8, -330, 10.8, 0, 1), -CHEEK, CHEEK)
-  // The keyslip. Its rounded back edge is lacquer, for one faint line below the keys.
-  const slipEnd = CHEEK + 46
+
+  // Set the slip between the cheeks. A fine quirk separates its back
+  // roundover from the wider flat face and a larger radius rolls down the front.
   const slipEdge = builder()
   const slip = builder()
-  sweep(body, line(1.4, -28, 1.4, -9.5, -1, 0), -slipEnd, slipEnd)
-  sweep(slipEdge, arc(2.4, -9.5, 1, 180, 90, 4), -slipEnd, slipEnd)
-  sweep(slip, line(2.4, -8.5, 44, -8.5, 0, 1), -slipEnd, slipEnd)
-  sweep(slip, arc(44, -11, 2.5, 90, 0, 8), -slipEnd, slipEnd)
-  sweep(slip, line(46.5, -11, 46.5, -60, 1, 0), -slipEnd, slipEnd)
   const slipLine = builder()
-  sweep(slipLine, arc(8, -8.5, 0.45, 0, 180, 6), -slipEnd, slipEnd)
-  // A round bead 5 mm thick whose top meets the notes at STRIKE_Y.
-  const lip = builder()
-  sweep(lip, arc(-161, 11.5, 2.5, -70, 175, 32), -CHEEK, CHEEK)
-  const cheekGeometry = new BoxGeometry(46, 78, 222.5)
+  sweep(body, line(1.4, -28, 1.4, -9.7, -1, 0), -CHEEK, CHEEK)
+  sweep(slipEdge, arc(2.6, -9.7, 1.2, 180, 90, 6), -CHEEK, CHEEK)
+  sweep(slip, line(2.6, -8.5, 6, -8.5, 0, 1), -CHEEK, CHEEK)
+  sweep(
+    slipLine,
+    arc(6.55, -8.5, 0.55, 180, 360, 8).map((v, i) => (i % 4 > 1 ? -v : v)),
+    -CHEEK,
+    CHEEK,
+  )
+  sweep(slip, line(7.1, -8.5, SLIP_FRONT - 3, -8.5, 0, 1), -CHEEK, CHEEK)
+  sweep(slip, arc(SLIP_FRONT - 3, -11.5, 3, 90, 0, 10), -CHEEK, CHEEK)
+  sweep(slip, line(SLIP_FRONT, -11.5, SLIP_FRONT, -60, 1, 0), -CHEEK, CHEEK)
+  const cheekGeometry = cheekBlock()
 
   const object = new Group()
   object.name = 'piano'
-  const geometries = [whites.build(), blacks.build(), body.build(), lip.build(), cheekGeometry,
-    slipEdge.build(), slip.build(), slipLine.build(), felt.build()]
+  const geometries = [
+    whites.build(),
+    blacks.build(),
+    body.build(),
+    lip.build(),
+    cheekGeometry,
+    slipEdge.build(),
+    slip.build(),
+    slipLine.build(),
+    felt.build(),
+  ]
   const parts = [
     new Mesh(geometries[0], ivory),
     new Mesh(geometries[1], ebony),
@@ -821,8 +960,8 @@ export function createPiano(): Piano {
   ]
   parts[0].customDepthMaterial = depth
   parts[1].customDepthMaterial = depth
-  parts[4].position.set(-CHEEK - 23, -21, -64.75)
-  parts[5].position.set(CHEEK + 23, -21, -64.75)
+  parts[4].position.x = -CHEEK - CHEEK_WIDTH / 2
+  parts[5].position.x = CHEEK + CHEEK_WIDTH / 2
   for (const part of parts) {
     part.castShadow = true
     part.receiveShadow = true
@@ -860,8 +999,17 @@ export function createPiano(): Piano {
     },
     dispose() {
       for (const geometry of geometries) geometry.dispose()
-      for (const material of [ivory, ebony, depth, lacquer, matte, lipMaterial, slipMaterial,
-        lineMaterial, feltMaterial]) {
+      for (const material of [
+        ivory,
+        ebony,
+        depth,
+        lacquer,
+        matte,
+        lipMaterial,
+        slipMaterial,
+        lineMaterial,
+        feltMaterial,
+      ]) {
         material.dispose()
       }
       keyTexture.dispose()
