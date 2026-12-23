@@ -18,6 +18,12 @@ try {
   })
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port
   await page.goto(origin)
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'broken.mid',
+    mimeType: 'audio/midi',
+    buffer: Buffer.from('bad MIDI'),
+  })
+  await page.getByText(/Cannot read this MIDI file/).waitFor()
   const search = page.getByRole('searchbox')
   await search.fill('debussy clair')
   const piece = page.getByRole('button', { name: /Clair de lune/ }).first()
@@ -26,6 +32,34 @@ try {
   await position.waitFor({ state: 'visible' })
   await page.waitForFunction(() => document.querySelector('#position').valueAsNumber > 0.5)
   await page.getByRole('button', { name: 'Play or pause' }).click()
+  const camera = page.getByRole('button', { name: 'Camera', exact: true })
+  await camera.focus()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('End')
+  assert.equal(await page.locator(':focus').textContent(), 'Slow cuts')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator(':focus').getAttribute('aria-label'), 'Camera')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [
+    [360, 740],
+    [740, 360],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await camera.click()
+    const small = await page
+      .locator('footer button:visible,footer input:visible')
+      .evaluateAll((nodes) =>
+        nodes
+          .filter((node) => {
+            const r = node.getBoundingClientRect()
+            return r.width < 40 || r.height < 40 || r.left < 0 || r.right > innerWidth
+          })
+          .map((node) => node.outerHTML),
+      )
+    assert.deepEqual(small, [])
+    await page.keyboard.press('Escape')
+  }
   for (const [name, choice] of [
     ['Camera', 'Close'],
     ['Clothes', 'Sweater'],

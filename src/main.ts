@@ -31,6 +31,10 @@ const canvas = get<HTMLCanvasElement>('canvas'),
   status = get('output')
 const dialog = get<HTMLDialogElement>('dialog')
 const piano = new Piano()
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const graphicsMessage =
+  'This piano needs WebGL 2. Enable hardware acceleration or try another browser.'
+const audioMessage = 'Sound is blocked. Allow audio for this page, then press Play.'
 const counter = statistics()
 const look = { ...defaultLook }
 let stage: Stage | undefined
@@ -61,7 +65,9 @@ const ready = import('./stage/index')
   })
   .catch((error) => {
     console.error(error)
-    return String(error)
+    if (typeof WebGL2RenderingContext === 'undefined' || /webgl|context/i.test(String(error)))
+      return graphicsMessage
+    return 'The piano could not load. Check your connection and reload the page.'
   })
 const featured = [141, 88, 29, 303, 41, 192, 103, 286, 15, 121, 80, 195, 231, 252]
 // Let the final notes and hall reflections decay before advancing to another piece.
@@ -138,12 +144,18 @@ function library() {
   closeMenus()
   document.title = 'Piano'
 }
-get('#back').onclick = library
+get('#back').onclick = () => {
+  library()
+  search.focus({ preventScroll: true })
+}
 function parse(bytes: ArrayBuffer, name: string) {
   return new Promise<Exclude<WorkerResponse, { error: string }>>((resolve, reject) => {
-    const reader = new Worker(new URL('../engine/apps/web/src/workers/read.worker.ts', import.meta.url), {
-      type: 'module',
-    })
+    const reader = new Worker(
+      new URL('../engine/apps/web/src/workers/read.worker.ts', import.meta.url),
+      {
+        type: 'module',
+      },
+    )
     worker = reader
     reader.onerror = () => {
       reader.terminate()
@@ -151,7 +163,10 @@ function parse(bytes: ArrayBuffer, name: string) {
     }
     reader.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
       reader.terminate()
-      if ('error' in data) reject(Error(data.error))
+      if ('error' in data)
+        reject(
+          Error('Cannot read this MIDI file. Choose a valid .mid or .midi file with piano notes.'),
+        )
       else resolve(data)
     }
     reader.postMessage({ bytes, name }, [bytes])
@@ -161,15 +176,20 @@ async function load(source: Piece | File) {
   library()
   dialog.close()
   const id = generation
-  piano.unlock()
   notify('Preparing the piano…')
   try {
+    try {
+      piano.unlock()
+    } catch {
+      throw Error('Audio is unavailable. Enable sound and reopen the piece.')
+    }
     const data = source instanceof File ? source : await fetch(pieceUrl(source))
     if (data instanceof Response && !data.ok) throw Error('This piece could not be loaded.')
     const bytes = await data.arrayBuffer()
     if (id !== generation) return
     const title = source instanceof File ? source.name : source.title
-    const [result, error] = await Promise.all([parse(bytes, title), ready])
+    const result = await parse(bytes, title)
+    const error = await ready
     if (id !== generation) return
     if (!stage) throw Error(error || 'The piano needs WebGL 2.')
     stage.setNotes(result.notes)
@@ -187,8 +207,8 @@ async function load(source: Piece | File) {
     main.hidden = get('#credits').hidden = true
     footer.hidden = false
     wake()
-    await piano.play()
-    if (id === generation) notify()
+    if (document.body.matches(':focus-visible') || keyboard) get('#play').focus()
+    await startAudio()
   } catch (e) {
     if (id === generation) {
       library()
@@ -196,12 +216,47 @@ async function load(source: Piece | File) {
     }
   }
 }
+let keyboard = false
+window.addEventListener(
+  'keydown',
+  () => {
+    keyboard = true
+    wake()
+  },
+  true,
+)
+window.addEventListener(
+  'pointerdown',
+  () => {
+    keyboard = false
+  },
+  true,
+)
+async function startAudio() {
+  const id = generation
+  const timeout = window.setTimeout(() => {
+    if (id === generation && !piano.audible) notify(audioMessage)
+  }, 1800)
+  try {
+    await piano.play()
+    if (id === generation) notify(piano.audible ? '' : audioMessage)
+  } catch {
+    if (id === generation)
+      notify(
+        piano.audible
+          ? 'Piano samples could not load. Check your connection and press Play.'
+          : audioMessage,
+      )
+  } finally {
+    clearTimeout(timeout)
+  }
+}
 function toggle() {
   if (footer.hidden) return
   if (piano.playing) piano.pause()
   else {
     if (piano.time >= Number(position.max) - 0.01) piano.seek(0)
-    void piano.play().catch(() => notify('Cannot play audio.', 3000))
+    void startAudio()
   }
   wake()
 }
@@ -250,6 +305,11 @@ for (const [key, label, icon, choices] of [
   const button = document.createElement('button'),
     menu = document.createElement('div')
   button.setAttribute('aria-label', label)
+  button.setAttribute('aria-haspopup', 'menu')
+  button.setAttribute('aria-expanded', 'false')
+  menu.id = 'menu-' + key
+  menu.setAttribute('aria-label', label)
+  button.setAttribute('aria-controls', menu.id)
   button.title = label
   button.innerHTML = '<i data-lucide="' + icon + '"></i>'
   menu.role = 'menu'
@@ -259,10 +319,40 @@ for (const [key, label, icon, choices] of [
     closeMenus()
     menu.hidden = !show
     button.setAttribute('aria-expanded', String(show))
+    if (show) menu.querySelector<HTMLButtonElement>('[aria-checked=true]')?.focus()
+  }
+  button.onkeydown = (e) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
+    e.preventDefault()
+    if (menu.hidden) button.click()
+    const items = menu.querySelectorAll('button')
+    items[e.key === 'ArrowDown' ? 0 : items.length - 1].focus()
+  }
+  menu.onkeydown = (e) => {
+    e.stopPropagation()
+    if (e.key === 'Tab' || e.key === 'Escape') {
+      if (e.key === 'Escape') e.preventDefault()
+      closeMenus()
+      button.focus()
+      return
+    }
+    const items = Array.from(menu.querySelectorAll('button'))
+    const index = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next: Record<string, number> = {
+      ArrowDown: index + 1,
+      ArrowUp: index - 1,
+      Home: 0,
+      End: items.length - 1,
+    }
+    if (Object.hasOwn(next, e.key)) {
+      e.preventDefault()
+      items[(next[e.key] + items.length) % items.length].focus()
+    }
   }
   for (const [value, text] of choices) {
     const option = document.createElement('button')
     option.role = 'menuitemradio'
+    option.tabIndex = -1
     option.textContent = text
     option.setAttribute('aria-checked', String(value === look[key]))
     option.onclick = () => {
@@ -286,7 +376,7 @@ window.onkeydown = (e) => {
   if (dialog.open) return
   if (e.key === 'Escape') {
     if (document.querySelector('[role=menu]:not([hidden])')) closeMenus()
-    else library()
+    else if (!footer.hidden) get('#back').click()
   }
   if (footer.hidden || e.target instanceof HTMLInputElement) return
   if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) {
@@ -299,7 +389,7 @@ window.onkeydown = (e) => {
 function wake() {
   document.body.classList.remove('idle')
   clearTimeout(idle)
-  if (!footer.hidden)
+  if (!footer.hidden && !reduced.matches)
     idle = window.setTimeout(() => {
       if (piano.playing && !document.querySelector('[role=menu]:not([hidden])'))
         document.body.classList.add('idle')
@@ -307,12 +397,13 @@ function wake() {
     }, 2600)
 }
 window.onpointermove = wake
+reduced.addEventListener('change', wake)
 let last = false
 function draw() {
   if (!footer.hidden) {
     const t = piano.time
     counter?.tick(piano.playing)
-    stage?.frame(t, piano.playing)
+    stage?.frame(t, piano.playing && !reduced.matches)
     position.value = String(t)
     updateRange(position)
     const elapsed = clock(t) + ' / ' + clock(+position.max)

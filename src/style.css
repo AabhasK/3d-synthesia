@@ -400,3 +400,107 @@ aside {
     padding-bottom: 4px;
   }
 }
+
+/* Preserve the slim visual controls while enlarging their hit areas. */
+:focus-visible,
+input[type='search']:focus-visible {
+  outline: 2px solid #ffe3ac;
+  outline-offset: 2px;
+}
+button,
+nav #back,
+nav #play,
+div[role='menu'] button {
+  min-width: 40px;
+  min-height: 40px;
+}
+#open {
+  margin-top: 2px;
+  padding: 0 6px;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+#credits {
+  bottom: 10px;
+}
+footer input[type='range'] {
+  height: 40px;
+  margin-block: -5px;
+}
+#position {
+  margin-bottom: 1px;
+}
+output {
+  width: max-content;
+  max-width: 92vw;
+  text-align: center;
+}
+div[role='menu'] {
+  max-height: calc(100dvh - 104px);
+  overflow-y: auto;
+}
+@media (max-width: 880px) {
+  nav {
+    gap: 0;
+  }
+  nav button,
+  nav #play,
+  nav #back {
+    width: 40px;
+    height: 40px;
+    margin: 0;
+  }
+  nav #volume {
+    width: clamp(44px, calc(100vw - 344px), 100px);
+  }
+  #looks {
+    margin: 0;
+  }
+  #track {
+    margin-bottom: 4px;
+  }
+  footer {
+    padding: 12px max(4px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom))
+      max(4px, env(safe-area-inset-left));
+  }
+  #credits {
+    background: #030408ed;
+    padding-inline: 8px;
+    left: 8px;
+    bottom: 4px;
+  }
+  main {
+    padding-bottom: 80px;
+  }
+}
+@media (max-width: 400px) {
+  nav #mute {
+    display: none;
+  }
+  nav #volume {
+    margin-left: auto;
+    width: calc(100vw - 304px);
+  }
+}
+@media (max-height: 500px) {
+  div[role='menu'] {
+    max-height: calc(100dvh - 90px);
+  }
+  #track {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  #track div {
+    flex-shrink: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  footer {
+    transition: none;
+  }
+  * {
+    scroll-behavior: auto;
+  }
+}
