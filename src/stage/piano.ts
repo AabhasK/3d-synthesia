@@ -513,7 +513,7 @@ ${KEY_GLOW}
 // The light of the notes reaches the key under it and fades out over the next key, whatever its
 // own range. Only the distance along x counts, so the whole length of the key is lit.
 float keyReach(vec3 toLight) {
-  float over = max(abs(dot(toLight, viewMatrix[0].xyz)) - 6., 0.) / 14.;
+  float over = max(abs(dot(toLight, viewMatrix[0].xyz)) - 6., 0.) / 21.;
   return exp(-over * over);
 }
 // The glow enters a key from the strike line behind it and dies out towards the front.
@@ -541,7 +541,7 @@ const GLOW_EMISSION = /* glsl */ `
   float inset = min(vX - sides.x, sides.y - vX);
   float soft = mix(.3, 1., smoothstep(0., 5., inset));
   vec3 glow = keyGlow(vGlow) + vSpill;
-  glow = mix(glow, vec3(max(max(glow.r, glow.g), glow.b)), uWhiten * reach);
+  glow = mix(glow, max(max(glow.r, glow.g), glow.b) * vec3(1., .84, .56), uWhiten * reach);
   totalEmissiveRadiance += glow * mix(uFront, 1., reach) * soft * uGlowGain;
   float bevel = smoothstep(.12, .45, vEdge) * (1. - smoothstep(.75, .98, vEdge));
   totalEmissiveRadiance += uEdge * bevel;
@@ -708,9 +708,34 @@ const LIP_LIGHT = /* glsl */ `
  * The mirrored ray meets the panel in the plane z = -1200. The panel has a soft inner end and a
  * crisp outer end, and there is one on each side.
  */
+/*
+ * The polished case mirrors a soft panel that stands beside the key light, on the side the light
+ * comes from. A light from straight above leaves only a trace of it.
+ */
+const SOFTBOX = /* glsl */ `
+float lean() {
+  #if NUM_SPOT_LIGHTS > 0
+    return dot(spotLights[0].direction, viewMatrix[0].xyz);
+  #else
+    return 0.;
+  #endif
+}
+vec3 softbox(float x) {
+  #if NUM_SPOT_LIGHTS > 0
+    float k = lean();
+    float near = smoothstep(80., 480., x * sign(k));
+    float seen = abs(k) / (k * k + .06) * (1. - .75 * smoothstep(.45, .65, abs(k)));
+    return spotLights[0].color * (.0016 + .033 * seen * (.03 + .97 * near));
+  #else
+    return vec3(0.);
+  #endif
+}
+`
 const SLIP_PANEL = /* glsl */ `
 #include <lights_fragment_end>
 {
+  // Only a light that leans far over reaches the slip in front of the keys.
+  totalEmissiveRadiance += softbox(vSlip.x) * smoothstep(.2, .34, abs(lean()));
   vec3 ray = reflect(normalize(vSlip - cameraPosition), vec3(0., 1., 0.));
   if (ray.z < -.05) {
     vec3 hit = vSlip + ray * ((-1200. - vSlip.z) / ray.z);
@@ -791,12 +816,12 @@ export function createPiano(): Piano {
     shared,
     {
       gain: 2.3,
-      whiten: 0.5,
+      whiten: 0.55,
       tint: 0.6,
-      front: 0,
-      fall: [60, 150],
+      front: 0.1,
+      fall: [-10, 150],
       edge: [0, 0, 0],
-      spill: 0.16,
+      spill: 0.26,
       half: STEP / 2,
       occlusion: [0.22, 0.72],
     },
@@ -811,11 +836,11 @@ export function createPiano(): Piano {
     }),
     shared,
     {
-      gain: 0.36,
+      gain: 0.9,
       whiten: 0,
       tint: 0,
-      front: 0.04,
-      fall: [112, REAR],
+      front: 0.4,
+      fall: [60, REAR],
       edge: [0.003, 0.0032, 0.004],
       spill: 0,
       half: BLACK_WIDTH / 2,
@@ -833,12 +858,26 @@ export function createPiano(): Piano {
     clearcoat: 0.26,
     clearcoatRoughness: 0.27,
   })
-  // No diffuse and no specular lobe: the case around the keys stays black under any light.
+  // No diffuse and no specular lobe: only the soft panel beside the key light shows in the case.
   const matte = new MeshPhysicalMaterial({
     color: 0x000000,
     roughness: 1,
     specularIntensity: 0,
   })
+  matte.onBeforeCompile = (shader: Shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSlip = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
+        .replace('#include <lights_pars_begin>', '#include <lights_pars_begin>\n' + SOFTBOX)
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        // The lid behind the edge of the rail stays black, so the notes fall in front of nothing.
+        totalEmissiveRadiance += softbox(vSlip.x) * step(-168., vSlip.z);`,
+      )
+  }
   const lipUniforms = {
     uLipGlow: { value: lipTexture },
     uLipCap: { value: 0.085 },
@@ -884,6 +923,7 @@ export function createPiano(): Piano {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSlip = position;')
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vSlip;')
+        .replace('#include <lights_pars_begin>', '#include <lights_pars_begin>\n' + SOFTBOX)
         .replace('#include <lights_fragment_end>', SLIP_PANEL)
     },
   )

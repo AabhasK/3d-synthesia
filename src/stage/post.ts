@@ -215,7 +215,8 @@ void main() {
   vec3 veil = max(texture(tVeil, vUv).rgb * uVeil - VEIL_FLOOR, 0.0);
   float blend = SOFTEN + (1.0 - SOFTEN) * min(coc * 1.2, 1.0);
   vec3 c = mix(sharp, soft, blend) + texture(tBloom, vUv).rgb * uBloom + veil;
-  c = max(c, vec3(0.0));
+  // The room is never quite black.
+  c = max(c, vec3(0.0)) + vec3(0.0006, 0.0005, 0.0010);
 
   // Curve the largest channel and scale the others with it, so saturated notes stay saturated.
   float peak = max(c.r, max(c.g, c.b));

@@ -217,6 +217,11 @@ void main() {
   float halo = exp(-r / 15.0);
   float streak = exp(-abs(a.x) / 16.0 - a.y * a.y / 1.6);
 
+  // Lit dust: a wide haze above the rail in a deeper tone than the note, uneven like smoke.
+  float dust = exp(-r / 21.0) * mix(0.22, 1.0, smoothstep(-14.0, 5.0, a.y))
+    * (0.85 + 0.15 * sin(a.x * 0.11 + seed * 40.0) * sin(a.y * 0.07 + seed * 17.0));
+  vec3 deep = pow(vTint / max(max(vTint.r, vTint.g), max(vTint.b, 1e-4)), vec3(1.5));
+
   // A few soft, long, faint rays all round, only after a new attack. The ray index wraps at the
   // seam of atan, so the rays have no break there; no branch, so fwidth stays defined.
   float rays = 0.0;
@@ -236,7 +241,8 @@ void main() {
   // A held note keeps a dimmer spot; most of the white heat belongs to the attack.
   vec3 white = vec3(1.0, 0.97, 0.92);
   vec3 warm = mix(vTint, vec3(1.0, 0.55, 0.2), 0.45);
-  vec3 col = warm * (halo * 0.25 + bloom * 0.9) * level
+  vec3 col = deep * dust * level * 0.42
+    + warm * (halo * 0.25 + bloom * 0.9) * level
     + mix(warm, white, 0.25) * rays * star
     + warm * streak * (level * 0.8 + star)
     + mix(warm, white, 0.35 + 0.65 * star) * core * (level * 2.4 + star * 6.0);
@@ -290,7 +296,7 @@ export function createNotes(): Notes {
     STOP_4: STOP_AT[4].toFixed(1),
     BRIGHTNESS: BRIGHTNESS.toFixed(3),
     CENTRE: CENTRE.toFixed(3),
-    SIZE: '90.0',
+    SIZE: '190.0',
     PULL: '140.0',
   }
 

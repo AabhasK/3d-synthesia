@@ -66,7 +66,7 @@ void main() {
   float curl = aMotion.w;
   float sway = 0.6 * sin(v * 0.045 + seed * 6.2831853 + age * curl)
     + 0.4 * sin(v * 0.11 - age * curl * 1.7 + seed * 17.0);
-  float u = position.x + aMotion.z * v * h + sway * (0.8 + 10.0 * h);
+  float u = position.x + aMotion.z * v * h + sway * (0.8 + 15.0 * h);
   float n = position.z + 1.2 * sin(v * 0.07 + seed * 9.0 + age * curl * 0.8) * (0.5 + 4.0 * h);
 
   vec3 dir = vec3(0.0, sin(uTilt), -cos(uTilt));
@@ -84,8 +84,8 @@ void main() {
   float fadeOut = 1.0 - smoothstep(fadeStart, 1.0, k);
   float flicker = 0.5 + 0.5 * sin(age * (14.0 + seed * 22.0) + seed * 40.0);
   float twinkle = 0.45 + 0.55 * flicker * flicker;
-  vec3 hot = mix(aTint, vec3(1.0, 0.62, 0.25), 0.55) * 2.0;
-  vec3 ember = vec3(1.0, 0.38, 0.07) * 1.1;
+  vec3 hot = mix(aTint, vec3(1.0, 0.42, 0.12), 0.6) * 2.0;
+  vec3 ember = vec3(1.0, 0.2, 0.035) * 1.35;
   vec3 col = mix(hot, ember, smoothstep(0.0, 0.35, k));
   // Keep the energy of a spark the same when a high pixel ratio makes it bigger.
   vColor = col * fadeIn * fadeOut * twinkle * (2.25 / max(size * size, 2.25));
