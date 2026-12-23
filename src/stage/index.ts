@@ -1,4 +1,4 @@
-import { Scene, WebGLRenderer, PCFSoftShadowMap, NoToneMapping, LinearSRGBColorSpace } from 'three'
+import { Scene, WebGLRenderer, PCFShadowMap, NoToneMapping, LinearSRGBColorSpace } from 'three'
 import { Action, clonePoseSnapshot, createPoseSnapshot, Performer, prepare } from './motion'
 import type { PoseSnapshot } from './motion'
 import type { PlayedNote } from '@openpiano/score'
@@ -25,7 +25,7 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
     powerPreference: 'high-performance',
   })
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = PCFSoftShadowMap
+  renderer.shadowMap.type = PCFShadowMap
   // The post pass does the tone mapping and the output colour space.
   renderer.toneMapping = NoToneMapping
   renderer.outputColorSpace = LinearSRGBColorSpace
