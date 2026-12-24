@@ -37,6 +37,8 @@ titleCard.setAttribute('aria-hidden', 'true')
 canvas.after(titleCard)
 /** True from the choice of a piece or a press of Play until the audio clock runs. */
 let starting = false
+/** A chosen piece is on screen, but its hands are not planned yet. */
+let preparing = false
 let starts = 0
 /** Seconds of silence before the score, in which the first notes fall from the top. */
 let leadIn = 0
@@ -112,9 +114,11 @@ function clock(t: number) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 }
 function group(title: string, items: Piece[], intro = false) {
-  const heading = document.createElement('h2')
-  heading.textContent = title
-  list.append(heading)
+  if (title) {
+    const heading = document.createElement('h2')
+    heading.textContent = title
+    list.append(heading)
+  }
   for (const item of items) {
     const button = document.createElement('button'),
       info = document.createElement('small')
@@ -133,10 +137,16 @@ function render() {
       true,
     )
   const matches = searchPieces(pieces, search.value)
-  for (const [name, items] of Object.entries(Object.groupBy(matches, (p) => p.composer)))
-    group(name, items!)
-  if (!matches.length) group('No pieces found', [])
-  main.scrollTop = 0
+  if (search.value.trim()) group('', matches, true)
+  else
+    for (const [name, items] of Object.entries(Object.groupBy(matches, (p) => p.composer)))
+      group(name, items!)
+  if (!matches.length) {
+    const none = document.createElement('p')
+    none.textContent = 'No piece has that name. You can open a file of your own.'
+    list.append(none)
+  }
+  main.scrollTop = list.scrollTop = 0
 }
 search.oninput = render
 render()
@@ -170,7 +180,7 @@ get('#credits').onclick = () => {
 }
 function library() {
   sheet.set()
-  starting = false
+  starting = preparing = false
   dismissCard()
   counter?.stop()
   generation++
@@ -201,6 +211,7 @@ function read(
 ) {
   return new Promise<Reply<'notes'>>((resolve, reject) => {
     const reader = worker
+    let thoughts: Reply<'notes'>['thoughts']
     reading = true
     const fail = (text: string) => {
       if (reader === worker) reading = false
@@ -217,8 +228,10 @@ function read(
     reader.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
       if ('error' in data) fail(' Choose a MIDI or MusicXML file with piano notes.')
       else if ('score' in data) onScore(data)
+      else if ('more' in data) for (const [index, part] of data.more) thoughts.set(index, part)
+      else if ('done' in data) reading = false
       else {
-        reading = false
+        thoughts = data.thoughts
         resolve(data)
       }
     }
@@ -229,7 +242,10 @@ async function load(source: Piece | File) {
   library()
   dialog.close()
   const id = generation
-  notify('Preparing the piano…')
+  // Most pieces open at once. Only a slow connection needs a message.
+  const patience = window.setTimeout(() => {
+    if (id === generation) notify('Preparing the piano…')
+  }, 1500)
   try {
     try {
       piano.unlock()
@@ -245,6 +261,31 @@ async function load(source: Piece | File) {
     let duration = 0
     let preview!: Reply<'score'>['score']
     let warm: Promise<void> = Promise.resolve()
+    const composer = source instanceof File ? undefined : source.composer
+    /** Show the piano with the title while the worker plans the hands. */
+    const open = async () => {
+      await ready
+      if (id !== generation || !stage) return
+      stage.setNotes([])
+      position.max = String(duration)
+      position.value = '0'
+      position.disabled = true
+      position.removeAttribute('aria-valuetext')
+      current = source instanceof File ? undefined : source
+      document.title = title + ' · ' + (composer ?? 'Piano')
+      get('#track em').textContent = title
+      starting = preparing = true
+      // The title card stands where the message would be.
+      clearTimeout(patience)
+      notify()
+      main.hidden = get('#credits').hidden = true
+      footer.hidden = false
+      wake()
+      if (document.body.matches(':focus-visible') || keyboard) get('#play').focus()
+      stage.frame(0, false)
+      showCard(title, composer)
+    }
+    let opened: Promise<void> = Promise.resolve()
     const { notes, thoughts } = await read(bytes, title, piece, ({ score, leadIn: silence, sheet: page }) => {
       if (id !== generation) return
       sheet.set(page)
@@ -254,31 +295,23 @@ async function load(source: Piece | File) {
       piano.load(preview, true)
       // Start the downloads now. `play` waits for them and reports a failure.
       warm = piano.prepareWindow(0, 5).catch(() => {})
+      opened = open()
     })
     // Let the preview finish warming before load replaces its bank. Decoded
     // samples carry over, and the final score and hand plan share attacks.
-    const [error] = await Promise.all([ready, warm])
+    const [error] = await Promise.all([ready, warm, opened])
     if (id !== generation) return
     piano.load({ ...preview, notes: soundingNotes(preview.notes, notes) }, true)
     if (!stage) throw Error(error || 'The piano needs WebGL 2.')
     stage.setNotes(notes, thoughts)
-    position.max = String(duration)
-    position.value = '0'
-    position.removeAttribute('aria-valuetext')
-    current = source instanceof File ? undefined : source
+    position.disabled = false
     counter?.start(current ? pieceId(current) : 'local', duration, look)
-    document.title = title + ' · ' + (current?.composer ?? 'Piano')
-    get('#track em').textContent = title
     sampleStart = performance.now()
     frames = 0
-    main.hidden = get('#credits').hidden = true
-    footer.hidden = false
-    wake()
-    if (document.body.matches(':focus-visible') || keyboard) get('#play').focus()
+    clearTimeout(patience)
     notify()
-    stage.frame(0, false)
-    showCard(title, current?.composer)
-    void startAudio()
+    preparing = false
+    if (starting) void startAudio()
     if (piece)
       void librarySheet(piece, leadIn)
         .then((page) => page && id === generation && sheet.set(page))
@@ -288,6 +321,8 @@ async function load(source: Piece | File) {
       library()
       notify(e instanceof Error ? e.message : 'Cannot play this file.', 5500)
     }
+  } finally {
+    clearTimeout(patience)
   }
 }
 let keyboard = false
@@ -330,7 +365,9 @@ async function startAudio() {
 }
 function toggle() {
   if (footer.hidden) return
-  if (starting || piano.playing) {
+  // The piece starts by itself when it is ready, unless the player pauses it before.
+  if (preparing) starting = !starting
+  else if (starting || piano.playing) {
     starting = false
     piano.pause()
   } else {

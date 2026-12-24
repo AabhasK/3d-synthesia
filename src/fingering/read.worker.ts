@@ -26,6 +26,9 @@ export interface Sheet {
 export type WorkerResponse =
   | { score: MidiScore; leadIn: number; sheet?: Sheet }
   | { notes: PlayedNote[]; thoughts: Thoughts }
+  /** The rest of the thoughts, while the piece already plays. */
+  | { more: Thoughts }
+  | { done: true }
   | { error: string }
 
 function delay<T extends { time: number }>(items: readonly T[], seconds: number): T[] {
@@ -75,9 +78,13 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
       release: note.release + leadIn,
     }))
     const notes = express(planned, delay(score.pedals, leadIn))
-    const thoughts = think(notes)
-    const buffers = [...thoughts.values()].flat(2).map((row) => row.buffer)
-    post({ notes, thoughts }, buffers)
+    let begun = false
+    for (const thoughts of think(notes)) {
+      const buffers = [...thoughts.values()].flat(2).map((row) => row.buffer)
+      post(begun ? { more: thoughts } : { notes, thoughts }, buffers)
+      begun = true
+    }
+    post({ done: true })
   } catch (err) {
     post({ error: err instanceof Error ? err.message : 'Cannot read this file.' })
   }

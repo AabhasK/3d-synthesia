@@ -24,6 +24,8 @@ const KERNEL = 5
 /** Frames of context that the network needs on each side. */
 const CONTEXT = dilations.reduce((sum, d) => sum + d * (KERNEL >> 1), 0)
 const CHUNK = 256
+/** Chunks that `think` gives at a time. The first ones are enough to start the piece. */
+const BATCH = 4
 const roots = skeleton.map((points) => new Vector3(...(points[0] as [number, number, number])))
 
 const weights = (() => {
@@ -169,10 +171,14 @@ export class Mind {
     this.chunks = thoughts
   }
 
-  /** Run the network up to `end` seconds. */
-  think(end: number): Thoughts {
-    for (let i = -1; i <= Math.floor((end * RATE) / CHUNK); i++) this.chunk(i)
-    return this.chunks
+  /** Run the network up to `end` seconds, some chunks at a time. */
+  *think(end: number): Generator<Thoughts> {
+    const last = Math.floor((end * RATE) / CHUNK)
+    for (let from = -1; from <= last; from += BATCH) {
+      const part: Thoughts = new Map()
+      for (let i = from; i < Math.min(from + BATCH, last + 1); i++) part.set(i, this.chunk(i))
+      yield part
+    }
   }
 
   private chunk(index: number) {
@@ -228,8 +234,11 @@ export class Mind {
   }
 }
 
-/** Run the network for all notes. This takes a second or more, thus the worker does it. */
-export function think(notes: PlayedNote[]): Thoughts {
+/**
+ * Run the network for all notes. This takes seconds, thus the worker does it, and the piece starts
+ * after the first part.
+ */
+export function think(notes: PlayedNote[]): Generator<Thoughts> {
   const { events } = prepare(notes)
   const mind = new Mind([new Part(events, 'left'), new Part(events, 'right')])
   return mind.think(events.reduce((end, n) => Math.max(end, n.release), 0) + 3)
