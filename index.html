@@ -4,6 +4,53 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Piano</title>
+    <!--
+      Files the stage needs, fetched while the scripts load. Each `as` and `crossorigin` matches
+      how the stage fetches the file, so the browser reuses the preload instead of fetching it
+      again: fetch() is a CORS request without credentials, and three.js TextureLoader makes an
+      image with crossOrigin 'anonymous'. The hand mesh blocks the first frame, the sleeves
+      replace stand-ins, and the skin maps replace the procedural skin, so they come last.
+    -->
+    <link
+      rel="preload"
+      href="/stage/hand.dat"
+      as="fetch"
+      crossorigin="anonymous"
+      fetchpriority="high"
+    />
+    <link rel="preload" href="/sleeve/garments.bin" as="fetch" crossorigin="anonymous" />
+    <link rel="preload" href="/sleeve/twill.rgb" as="fetch" crossorigin="anonymous" />
+    <link
+      rel="preload"
+      href="/hand/hand-uv.bin"
+      as="fetch"
+      crossorigin="anonymous"
+      fetchpriority="low"
+    />
+    <link
+      rel="preload"
+      href="/hand/skin-color.webp"
+      as="image"
+      type="image/webp"
+      crossorigin="anonymous"
+      fetchpriority="low"
+    />
+    <link
+      rel="preload"
+      href="/hand/skin-normal.webp"
+      as="image"
+      type="image/webp"
+      crossorigin="anonymous"
+      fetchpriority="low"
+    />
+    <link
+      rel="preload"
+      href="/hand/skin-roughness.webp"
+      as="image"
+      type="image/webp"
+      crossorigin="anonymous"
+      fetchpriority="low"
+    />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23030408'/%3E%3Cpath fill='%23eeeaf8' d='M6 6h5v20H6zm8 0h5v20h-5zm8 0h5v20h-5z'/%3E%3Cpath fill='%23030408' d='M9 5h7v13H9zm8 0h7v13h-7z'/%3E%3C/svg%3E"

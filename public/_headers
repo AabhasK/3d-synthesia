@@ -1,0 +1,18 @@
+# Netlify and Cloudflare Pages. Vite puts a content hash in every name under /assets.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# These names carry no hash, so a changed file reaches visitors within 30 days.
+/music/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+/hand/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+/sleeve/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+/stage/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache

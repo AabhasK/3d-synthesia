@@ -35,9 +35,10 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
   const lights = createLights()
   const rig = createCameraRig()
   const notes = createNotes()
-  const hands = await createHands()
-  // The hands start with the procedural skin and change over when the maps arrive.
+  // The skin maps load alongside the hand mesh. Maps that arrive before the hands are kept and
+  // given to the hands when they are made. Until then the hands have the procedural skin.
   void loadSkinMaps(Math.min(8, renderer.capabilities.getMaxAnisotropy()))
+  const hands = await createHands()
   const post = createPost(renderer)
   const scene = new Scene()
   scene.add(piano.object, lights.object, notes.object, hands.object)
