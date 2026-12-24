@@ -462,7 +462,9 @@ export function createNotes(): Notes {
       for (let i = 0; i < count; i++) {
         const n = sorted[i]
         start[i] = n.time
-        end[i] = n.time + Math.max(0, n.duration)
+        // The sound may ring on in the pedal. The bar and the light on the key end when the finger
+        // lets go, or the key would glow with no hand on it.
+        end[i] = Math.max(n.time + 0.06, Math.min(n.time + n.duration, n.release))
         latest = Math.max(latest, end[i])
         reach[i] = latest
         velocity[i] = Math.min(1, Math.max(0, n.velocity))
