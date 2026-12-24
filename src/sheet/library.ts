@@ -3,6 +3,8 @@ import type { Bar } from './layout'
 import { musicXmlText } from '../score/xml'
 
 const pieces = new Set(available)
+/** Browsers keep the files for a month. Raise this when a file in `public/scores/` changes. */
+const EDITION = 2
 
 /**
  * The printed score of a library piece, or nothing if there is none. The recording has its own
@@ -11,7 +13,7 @@ const pieces = new Set(available)
 export async function librarySheet(piece: string, leadIn: number) {
   if (!pieces.has(piece)) return
   const get = async (type: string) => {
-    const reply = await fetch(`/scores/${piece}.${type}`, { priority: 'low' })
+    const reply = await fetch(`/scores/${piece}.${type}?v=${EDITION}`, { priority: 'low' })
     if (!reply.ok) throw Error('No score')
     return reply
   }
