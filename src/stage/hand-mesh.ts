@@ -21,6 +21,10 @@ export interface HandShape {
 export const ARM_BONE = 16
 const STEP = 4
 const FIRST = -64
+/** The last part of the mesh rolls inwards. The forearm takes over before it, in millimetres. */
+const RIM = 14
+/** Bind-pose z where the skin starts to follow the forearm, and where it follows it fully. */
+const WRIST_BEND = [-46, 42] as const
 /** aSkin.x above this is nail. */
 const NAIL = 115
 
@@ -153,6 +157,54 @@ function addTips(mesh: BufferGeometry) {
   mesh.setAttribute('aTip', new BufferAttribute(tip, 2))
 }
 
+/** Leave out the triangles that reach past bind-pose z = `end`. */
+function trim(mesh: BufferGeometry, end: number) {
+  const pos = mesh.getAttribute('position').array as Float32Array
+  const index = mesh.getIndex()!.array
+  const kept: number[] = []
+  for (let i = 0; i < index.length; i += 3) {
+    const corners = [index[i], index[i + 1], index[i + 2]]
+    if (corners.every((v) => pos[3 * v + 2] <= end)) kept.push(...corners)
+  }
+  mesh.setIndex(new BufferAttribute(new Uint16Array(kept), 1))
+}
+
+/**
+ * Spread the bend of the wrist over the carpus and the lower forearm. The mesh bends within 35 mm,
+ * which pinches the skin on the inside of the bend.
+ */
+function relaxWrist(mesh: BufferGeometry) {
+  const pos = mesh.getAttribute('position').array as Float32Array
+  const joint = mesh.getAttribute('aJoint').array as Uint8Array
+  const weight = mesh.getAttribute('aWeight').array as Float32Array
+  for (let i = 0; i < pos.length / 3; i++) {
+    const z = pos[3 * i + 2]
+    if (z < WRIST_BEND[0]) continue
+    const arm = ease((z - WRIST_BEND[0]) / (WRIST_BEND[1] - WRIST_BEND[0]))
+    let slot = -1
+    let least = 0
+    let others = 0
+    for (let c = 0; c < 4; c++) {
+      if (joint[4 * i + c] === ARM_BONE && weight[4 * i + c] > 0) slot = c
+      else others += weight[4 * i + c]
+      if (weight[4 * i + c] < weight[4 * i + least]) least = c
+    }
+    if (slot < 0) {
+      slot = least
+      others -= weight[4 * i + slot]
+      joint[4 * i + slot] = ARM_BONE
+    }
+    if (others < 1e-4) {
+      // Only the arm holds this vertex. Give the rest to the palm.
+      const c = (slot + 1) % 4
+      joint[4 * i + c] = 0
+      weight[4 * i + c] = others = 1
+    }
+    for (let c = 0; c < 4; c++) weight[4 * i + c] *= (1 - arm) / others
+    weight[4 * i + slot] = arm
+  }
+}
+
 function include(box: Float32Array, o: number, x: number, y: number) {
   box[o] = Math.min(box[o], x)
   box[o + 1] = Math.max(box[o + 1], x)
@@ -170,7 +222,7 @@ function measure(pos: Float32Array, wristEnd: number) {
     const z = pos[i + 2]
     if (z < FIRST - STEP / 2) continue
     include(box, 4 * Math.min(n - 1, Math.round((z - FIRST) / STEP)), pos[i], pos[i + 1])
-    if (z > wristEnd - 6) include(box, ringBox, pos[i], pos[i + 1])
+    if (z > wristEnd - 6 && z < wristEnd + 2) include(box, ringBox, pos[i], pos[i + 1])
   }
   const filled = (b: number) => box[4 * b] <= box[4 * b + 1]
   const sections = new Float32Array(n * 4)
@@ -205,9 +257,12 @@ function measure(pos: Float32Array, wristEnd: number) {
 export async function loadHandShape(): Promise<HandShape> {
   const geometry = parse(await unpack(import.meta.env.BASE_URL + 'stage/hand.dat'))
   addTips(geometry)
+  relaxWrist(geometry)
   const pos = geometry.getAttribute('position').array as Float32Array
   let wristEnd = -Infinity
   for (let i = 2; i < pos.length; i += 3) wristEnd = Math.max(wristEnd, pos[i])
+  wristEnd -= RIM
+  trim(geometry, wristEnd + 1)
   const { n, sections, ring } = measure(pos, wristEnd)
   return {
     geometry,
@@ -283,7 +338,7 @@ function rimProfile(shape: HandShape, rim: Section) {
   const rho = new Float32Array(RIM_BINS).fill(-1)
   const source = new Int32Array(RIM_BINS).fill(-1)
   for (let i = 0; i < sp.length / 3; i++) {
-    if (sp[3 * i + 2] < shape.wristEnd - 4) continue
+    if (Math.abs(sp[3 * i + 2] - shape.wristEnd) > 4) continue
     const u = (sp[3 * i] - rim.x) / Math.max(1, rim.w)
     const v = (sp[3 * i + 1] - rim.y) / Math.max(1, rim.h)
     const a = Math.atan2(v, u)

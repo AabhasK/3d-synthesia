@@ -1,4 +1,4 @@
-import type { Hand, Note, Pedal, PlayedNote } from '@openpiano/score'
+import type { Finger, Hand, Note, Pedal, PlayedNote } from '@openpiano/score'
 import { byTime, groupAttacks } from '../../engine/packages/fingering/src/attacks'
 import { distribute, type Part } from '../../engine/packages/fingering/src/hands'
 import { motion } from '../../engine/packages/fingering/src/motion'
@@ -11,6 +11,7 @@ import {
   type Touch,
 } from '../../engine/packages/fingering/src/pose'
 import { prepareReleases } from '../../engine/packages/fingering/src/release'
+import { x as white } from '../../engine/packages/fingering/src/reach'
 import { rollChords } from '../../engine/packages/fingering/src/roll'
 import { runFingers } from '../../engine/packages/fingering/src/runs'
 
@@ -34,6 +35,21 @@ const FAST = 0.26
 const ROLL = 0.06
 /** Cost of moving one finger to another key with no time to do so. */
 const HOP = 8
+
+/** Cost of each white key that two long fingers must open past `OPEN`. More than `PRINTED`. */
+const STRETCH = 20
+/** Comfortable distance in white keys between two fingers, without the thumb: `OPEN[low][high]`. */
+const OPEN: Partial<Record<number, Partial<Record<number, number>>>> = {
+  2: { 3: 2.2, 4: 4.1, 5: 6.1 },
+  3: { 4: 2.1, 5: 4.1 },
+  4: { 5: 2.6 },
+}
+
+/** White keys past the comfortable distance of two fingers. The long fingers do not open far. */
+function stretch(a: Finger, b: Finger, distance: number) {
+  const open = OPEN[Math.min(a, b)]?.[Math.max(a, b)]
+  return open === undefined ? 0 : Math.max(0, Math.abs(distance) - open)
+}
 
 interface Path {
   pose: Pose
@@ -63,7 +79,7 @@ function extend(path: Path, pose: Pose): Path {
         hold = false
         break
       }
-      strain = Math.max(strain, spanEffort(old, key))
+      strain = Math.max(strain, spanEffort(old, key) + 3 * stretch(old.finger, key.finger, key.at - old.at))
     }
     if (hold) {
       held.push(old)
@@ -209,7 +225,10 @@ export function assign(hand: Hand, parts: Part[], other: Part[], printed?: Print
     const marked = new Map(part.notes.map((note, k) => [note.id, marks[i][k]]))
     const free = !marks[i].some(Boolean)
     for (const pose of next) {
-      for (const key of pose.keys) {
+      const { keys } = pose
+      for (let k = 1; k < keys.length; k++)
+        pose.score += STRETCH * stretch(keys[k - 1].finger, keys[k].finger, keys[k].at - keys[k - 1].at)
+      for (const key of keys) {
         const finger = marked.get(key.note.id)
         if (finger && finger !== key.finger) pose.score += PRINTED
       }
@@ -245,6 +264,27 @@ export function assign(hand: Hand, parts: Part[], other: Part[], printed?: Print
       ...(pose.forced ? { forced: true } : {}),
     })),
   )
+}
+
+/**
+ * A finger does not stay on its key while its neighbour plays far away. It lets go in time for the
+ * hand to follow. The sound keeps its written length.
+ */
+function follow(notes: PlayedNote[]) {
+  const held: PlayedNote[] = []
+  for (const note of notes) {
+    for (let i = held.length - 1; i >= 0; i--) {
+      const old = held[i]
+      if (old.release <= note.time) held.splice(i, 1)
+      else if (
+        old.hand === note.hand &&
+        note.time - old.time > 0.03 &&
+        stretch(old.finger, note.finger, white[note.pitch] - white[old.pitch]) > 0
+      )
+        old.release = Math.max(old.time + (note.time - old.time) * 0.5, note.time - 0.12)
+    }
+    held.push(note)
+  }
 }
 
 /**
@@ -294,6 +334,7 @@ export function planPerformance(
     .sort(byTime)
   prepareReleases(played, pedals)
   rest(played)
+  follow(played)
   const ids = new Set(played.map((note) => note.id))
   return { notes: played, unplayed: notes.filter((note) => !ids.has(note.id)) }
 }
