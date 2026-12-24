@@ -362,6 +362,67 @@ function release(part: Part) {
   }
 }
 
+/** A time in which a hand holds no key. It rises off the keys and comes down on the next ones. */
+interface Flight {
+  from: number
+  to: number
+  /** The rise of the wrist at the top, in millimetres. */
+  height: number
+}
+
+/** The shortest time without a key in which the hand leaves the keys, in seconds. */
+const HOP = 0.05
+/** Hands that land closer together than this move as one, in seconds. */
+const TOGETHER = 0.06
+/** The share of a lift that goes through the body to the other hand. */
+const BODY = 0.16
+
+function flights(part: Part): Flight[] {
+  const result: Flight[] = []
+  let last: Strike | undefined
+  for (const n of [...part.all].sort((a, b) => a.down - b.down)) {
+    if (last && n.down - last.leave > HOP) {
+      const gap = n.down - last.leave
+      const height = Math.min(18, 5 + 60 * gap) + Math.min(12, Math.abs(n.center - last.center) * 0.06)
+      result.push({ from: last.leave, to: n.down, height })
+    }
+    if (!last || n.leave > last.leave) last = n
+  }
+  return result
+}
+
+/** Give one height to flights of both hands that land on the same beat. */
+function join(left: Flight[], right: Flight[]) {
+  let j = 0
+  for (const a of left) {
+    while (j < right.length && right[j].to < a.to - TOGETHER) j++
+    const b = right[j]
+    if (b && b.to <= a.to + TOGETHER) a.height = b.height = (a.height + b.height) / 2
+  }
+}
+
+/** The rise of the wrist at `t`. It floats up, falls faster, and gives way a little on landing. */
+function lift(list: Flight[], t: number) {
+  let low = 0,
+    high = list.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (list[middle].from > t) high = middle
+    else low = middle + 1
+  }
+  if (!low) return 0
+  const flight = list[low - 1]
+  const { from, to, height } = flight
+  const span = to - from
+  if (t < to) {
+    const up = smoother(limit((t - from) / Math.min(0.32, span * 0.6)))
+    const down = smoother(limit((to - t) / Math.min(0.24, span * 0.5)))
+    return height * up * down
+  }
+  const since = (t - to) / 0.2
+  return since < 1 ? -0.14 * height * Math.sin(Math.PI * since) * (1 - since) : 0
+}
+
 // A short symmetrical filter preserves the timing of a stroke. Cache at
 // a fixed rate so seeking and recording use the same curve as playback.
 class Path {
@@ -1309,6 +1370,7 @@ export class Performer {
   readonly parts: [Part, Part]
   private readonly paths: Path[]
   private readonly gesture: Gesture
+  private readonly flights: Flight[][]
   private readonly sway = new Map<number, number>()
   lean = 0
   /**
@@ -1323,6 +1385,8 @@ export class Performer {
       release(part)
     }
     this.paths = this.parts.map((p) => new Path(p, mind))
+    this.flights = this.parts.map(flights)
+    join(this.flights[0], this.flights[1])
     this.gesture = new Gesture((t) => {
       const { l, r } = this.guides(t)
       return intentPair(t, this.parts[0], l, this.parts[1], r)
@@ -1333,6 +1397,14 @@ export class Performer {
     const l = this.paths[0].at(t),
       r = this.paths[1].at(t)
     const toLap = [a.rest(t), b.rest(t)]
+    const rise = this.flights.map((list) => lift(list, t))
+    for (const [k, wrist] of [l, r].entries()) {
+      const up = rise[k] + BODY * Math.max(0, rise[1 - k] - rise[k])
+      wrist.position.y += up
+      // The wrist leads and the fingers hang from it.
+      wrist.pitch -= 0.003 * up
+      wrist.leap += 1.6 * Math.max(0, rise[k])
+    }
     withdraw(l, toLap[0])
     withdraw(r, toLap[1])
 
