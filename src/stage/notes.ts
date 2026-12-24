@@ -49,7 +49,7 @@ const SPARK_POOL = 8000
 
 const LIGHTS = 6
 /** Candela per unit of glow. Units are mm, so the inverse square law needs large values. */
-const LIGHT_GAIN = 9000
+const LIGHT_GAIN = 17000
 const LIGHT_RANGE = 320
 
 const KEY_X = new Float32Array(KEYS)

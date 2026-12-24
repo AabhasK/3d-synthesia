@@ -104,8 +104,8 @@ export function createCameraRig(): CameraRig {
       }
       case 'keyside': {
         out.fov = 24.8
-        out.pos.set(552 - u * 50, 234 + u * 16, 207 + u * 30)
-        out.target.set(-262 - u * 40, 0, -101)
+        out.pos.set(735 - u * 50, 300 + u * 16, 330 + u * 30)
+        out.target.set(-40 - u * 40, 0, -110)
         out.roll = -4.09 * DEG
         out.tilt = 83 * DEG
         break

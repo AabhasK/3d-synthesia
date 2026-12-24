@@ -107,12 +107,14 @@ if (uKind < 2.5) {
     float leg = 1. - smoothstep(.04, .2, abs(abs(cx) - .25));
     float loop = leg * sin(3.1416 * fract(al + abs(cx) * 1.1));
     float fuzz = detailNoise(vec3(column * 2.7, al * 2.7, 5.)) - .5;
-    float knit = (.2 * (loop - .3) + .06 * fuzz) * fine;
+    float knit = (.42 * (loop - .3) + .12 * fuzz) * fine;
     clothHeight = knit;
-    clothShade = .94 + (.2 * (loop - .3) + .06 * fuzz) * fine;
+    // Yarn of several shades, and dark gaps between the stitches.
+    float heather = detailNoise(vec3(column * 1.3, al * .45, 31.)) - .5;
+    clothShade = .9 + (.62 * (loop - .3) + .16 * fuzz) * fine + .22 * heather;
     if (uKind > 1.5) {
-      clothHeight = .25 * rib + knit * (.5 + .5 * rib);
-      clothShade *= .87 + .17 * rib;
+      clothHeight = 1.1 * rib + knit * (.4 + .6 * rib);
+      clothShade *= .5 + .58 * rib;
     }
   }
   clothShade *= 1. - .6 * vCloth.z;
@@ -324,10 +326,10 @@ const navy: Finish = {
   sheenRoughness: 0.5,
 }
 const wool: Finish = {
-  color: new Color(0.008, 0.01, 0.022),
-  roughness: 0.94,
-  sheen: 0.75,
-  sheenColor: new Color(0.045, 0.055, 0.09),
+  color: new Color(0.062, 0.074, 0.105),
+  roughness: 0.96,
+  sheen: 0.6,
+  sheenColor: new Color(0.13, 0.15, 0.2),
   sheenRoughness: 0.45,
 }
 // Sheen stays above 0 with a black colour so that the button shares the cloth program.
@@ -657,6 +659,8 @@ async function readCloth() {
 
 let bake: ReturnType<typeof readCloth> | undefined
 
+const limit = (x: number, most: number) => Math.max(-most, Math.min(most, x))
+
 function tailored(
   rig: Rig,
   side: number,
@@ -678,11 +682,11 @@ function tailored(
         4 * (Math.round(t * (bodyRows - 1)) * (bodyEdges + 1) + Math.round((a / TAU) * bodyEdges))
       return [0, 0, data[i] / 32, data[i + 1] / 32, data[i + 3] / 4096]
     },
-    knit ? 3.8 : 1,
+    knit ? 5 : 1,
     520,
     data,
   )
-  const fabric = tubeMaterial(finish, knit ? KNIT : WOVEN, tube, knit ? 3.1 : 1, 520)
+  const fabric = tubeMaterial(finish, knit ? KNIT : WOVEN, tube, knit ? 4 : 1, 520)
   fabric.normalMap = map
   fabric.normalScale.setScalar(knit ? 0.32 : 0.68)
   const bend = body(group, rig, tube, fabric, start, side)
@@ -708,6 +712,19 @@ function tailored(
         indices.push(v, v + 1, v + ring, v + 1, v + 1 + ring, v + ring)
     }
   }
+  if (knit) {
+    // An elastic cuff grips the wrist. It must not follow the hand out to the base of the thumb.
+    for (let j = 0; j < ring; j++) {
+      const rows = Array.from({ length: cuffRows }, (_, r) => 3 * (r * ring + j))
+      const past = rows.filter((v) => xyz[v + 2] >= 10)
+      if (!past.length) continue
+      const near = past.reduce((v, w) => (xyz[w + 2] < xyz[v + 2] ? w : v))
+      const wrist = Math.abs(xyz[near]) + 1
+      for (const v of rows) {
+        if (xyz[v + 2] < 10) xyz[v] = limit(xyz[v], wrist)
+      }
+    }
+  }
   if (!knit) {
     // Close the two exposed cut ends of the overlapping band.
     const inside = [16, 15, 14, 14, 13, 13, 13, 12, 12, 11, 10]
@@ -729,8 +746,8 @@ function tailored(
     const v = cuffRows * ring + j
     for (const i of [v, v + ring]) {
       const scale = i === v ? 1 : 0.48
-      xyz[3 * i] = (knit ? (style === 3 ? 39 : 36) : 40) * scale * Math.cos(angle) - 2.8 * side
-      xyz[3 * i + 1] = (knit ? (style === 3 ? 31 : 26) : 30) * scale * Math.sin(angle) + 1
+      xyz[3 * i] = (knit ? 34 : 40) * scale * Math.cos(angle) - 2.8 * side
+      xyz[3 * i + 1] = (knit ? 26 : 30) * scale * Math.sin(angle) + 1
       xyz[3 * i + 2] = from + (i === v ? 14 : 21)
       pattern.set([(j * units) / cuffEdges, 16, 1.59], 3 * i)
     }
@@ -745,7 +762,7 @@ function tailored(
     kind: knit ? RIB : WOVEN,
     units,
     radius: 38,
-    pitch: knit ? 3.1 : 1,
+    pitch: knit ? 4 : 1,
     span,
     hem: true,
     placket: knit ? undefined : (TAU * column) / cuffEdges,
@@ -903,18 +920,18 @@ export function createSleeve(hand: HandShape, side: number): Sleeve {
         bodyStart,
         520,
       ),
-      3.8,
+      5,
       520,
     )
     const step = length / 3
     const updates = [
-      straight(group, rig, ribTube, tubeMaterial(wool, RIB, ribTube, 3.1, length), [
+      straight(group, rig, ribTube, tubeMaterial(wool, RIB, ribTube, 4, length), [
         from,
         from + step,
         from + 2 * step,
         from + length,
       ]),
-      body(group, rig, bodyTube, tubeMaterial(wool, KNIT, bodyTube, 3.1, 520), bodyStart, side),
+      body(group, rig, bodyTube, tubeMaterial(wool, KNIT, bodyTube, 4, 520), bodyStart, side),
     ]
     return {
       group,
