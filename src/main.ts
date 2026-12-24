@@ -76,6 +76,9 @@ let worker = createReader()
 let reading = false
 const icons = { ArrowLeft, Play, Pause, Maximize, Shirt, Lamp, Droplet, Camera, Volume2 }
 let current: Piece | undefined
+/** The smallest share of the full resolution on a slow computer. Below it the keys look blurred. */
+const SMALLEST = 0.7
+const pace = Array<number>(90).fill(0)
 let scale = 1,
   sampleStart = 0,
   frames = 0
@@ -308,6 +311,10 @@ async function load(source: Piece | File) {
     counter?.start(current ? pieceId(current) : 'local', duration, look)
     sampleStart = performance.now()
     frames = 0
+    if (scale < 1) {
+      scale = 1
+      resize()
+    }
     clearTimeout(patience)
     notify()
     preparing = false
@@ -529,6 +536,20 @@ function draw() {
     const t = piano.time
     sheet.frame(t)
     counter?.tick(piano.playing)
+    // A new size clears the picture, so it must come before the drawing.
+    const now = performance.now()
+    pace[frames++] = now - sampleStart
+    sampleStart = now
+    if (frames === pace.length) {
+      frames = 0
+      // The median: one pause, such as another program that starts, must not blur the picture.
+      const ms = pace.slice().sort((a, b) => a - b)[pace.length >> 1]
+      if (ms > 24 && scale > SMALLEST && !document.hidden) {
+        // It stays there until the next piece. Going up again would only bring back the slow size.
+        scale = Math.max(SMALLEST, scale - 0.15)
+        resize()
+      }
+    }
     stage?.frame(t, piano.playing && !reduced.matches)
     position.value = String(t)
     updateRange(position)
@@ -536,17 +557,6 @@ function draw() {
     if (position.getAttribute('aria-valuetext') !== elapsed) {
       position.setAttribute('aria-valuetext', elapsed)
       get('#track div').textContent = (current ? current.composer + ' · ' : '') + elapsed
-    }
-    if (++frames === 90) {
-      const now = performance.now(),
-        ms = (now - sampleStart) / frames
-      const next = Math.max(0.5, Math.min(1, scale + (ms > 28 ? -0.1 : ms < 18 ? 0.05 : 0)))
-      if (next !== scale && !document.hidden) {
-        scale = next
-        resize()
-      }
-      sampleStart = now
-      frames = 0
     }
     if (last && !piano.playing && current && t >= +position.max - 0.01) {
       const others = pieces.filter((p) => p !== current)
