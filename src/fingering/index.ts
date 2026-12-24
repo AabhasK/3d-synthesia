@@ -30,6 +30,8 @@ const RUN = 2.6
 const CHANGE = 9
 /** The longest time between fast repeated notes, in seconds. */
 const FAST = 0.26
+/** Cost of moving one finger to another key with no time to do so. */
+const HOP = 8
 
 interface Path {
   pose: Pose
@@ -41,6 +43,14 @@ interface Path {
 function extend(path: Path, pose: Pose): Path {
   let cost = path.cost + pose.score + motion(path.previous?.pose, path.pose, pose)
   const held = pose.keys.slice()
+  // One finger cannot play two different keys in quick succession.
+  const gap = pose.time - path.pose.time
+  if (gap < 0.22) {
+    const hurry = Math.min(1, (0.22 - gap) / 0.08)
+    for (const key of pose.keys)
+      if (path.pose.keys.some((old) => old.finger === key.finger && old.note.pitch !== key.note.pitch))
+        cost += HOP * hurry
+  }
   for (const old of path.held) {
     const overlap = old.end - pose.time
     if (overlap <= 0) continue
