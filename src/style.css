@@ -769,13 +769,12 @@ input[type='search']:focus-visible {
     width: clamp(36px, calc(100vw - 392px), 100px);
   }
 }
+/* No room for nine controls. A phone has its own volume buttons. */
 @media (max-width: 440px) {
-  nav:has(#sheet-toggle:not([hidden])) #mute { display: none; }
-  nav:has(#sheet-toggle:not([hidden])) #volume {
-    margin-left: auto;
-    width: max(36px, calc(100vw - 344px));
+  nav:has(#sheet-toggle:not([hidden])) :is(#mute, #volume) {
+    display: none;
   }
-  nav:has(#sheet-toggle:not([hidden])) :is(button, #play, #back):not([role]) {
-    width: min(40px, 9.4vw);
+  #sheet-toggle {
+    margin-left: auto;
   }
 }
