@@ -50,6 +50,13 @@ function phraseEnd(groups: Attack[], start: number) {
   return i
 }
 
+// Pianists press a loud, fast chord almost at once, and let a slow, soft one unfold.
+function spread(gap: number, loudness: number) {
+  const slow = clamp((gap - 0.12) / 0.4, 0, 1)
+  const soft = clamp((0.65 - loudness) / 0.35, 0, 1)
+  return 0.012 + 0.03 * slow * (0.35 + 0.65 * soft)
+}
+
 /** Input is the planner's time-ordered performance, in playback seconds including lead-in. */
 export function express(notes: readonly PlayedNote[], pedals: readonly Pedal[]) {
   const groups = attacks(notes, pedals)
@@ -79,7 +86,7 @@ export function express(notes: readonly PlayedNote[], pedals: readonly Pedal[]) 
       const contour = clamp((g.high.pitch - first.high.pitch) / 12, -1, 1) * 0.029
       const pulse = (g.boundary ? 0.025 : 0) + touch(g.high) * 0.05
       const chord = g.stop - g.start > 1 && g.high.pitch !== g.low.pitch
-      const span = chord ? Math.min(0.014 * 2 ** touch(g.low), 0.024, gap * 0.18) : 0
+      const span = chord ? Math.min(spread(gap, mean) * 2 ** (0.7 * touch(g.low)), 0.05, gap * 0.12) : 0
       for (let j = g.start; j < g.stop; j++) {
         const n = notes[j]
         const melody = n.pitch === g.high.pitch
