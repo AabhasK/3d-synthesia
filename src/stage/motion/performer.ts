@@ -514,6 +514,10 @@ const OPENING = [
   [-0.14, 0.4],
   [-0.05, 0.75],
 ] as const
+/** The widest angle of an idle thumb from the axis of the hand, in radians. */
+const THUMB_OPEN = 0.62
+/** The distance of an idle pad from its knuckle, as a share of the length of the finger. */
+const CURL = [0.86, 0.7, 0.7, 0.7, 0.72]
 /** A finger reaches out of its natural range for a key only this close to the contact, in seconds. */
 const STRETCH_TIME = 0.07
 
@@ -549,6 +553,19 @@ function gather(tips: Tip[], origin: Vector3, roots: Vector3[]) {
     const short = Math.min(1, (digits[i].reach * 0.8) / Math.hypot(x, z)) - 1
     pos.x += x * short * free[i]
     pos.z += z * short * free[i]
+  }
+  for (let i = 0; i < 5; i++) {
+    if (!free[i]) continue
+    // An idle thumb lies near the hand.
+    if (i === 0) turn(0, Math.max(0, axis - THUMB_OPEN - angle(0)) * 0.8 * free[0])
+    // Idle fingers curl. They do not lie straight over the keys.
+    const { pos } = tips[i]
+    const x = pos.x - origin.x - roots[i].x,
+      z = pos.z - origin.z - roots[i].z
+    const over = 1 - (digits[i].reach * CURL[i]) / Math.max(1, Math.hypot(x, z))
+    if (over <= 0) continue
+    pos.x -= x * over * 0.8 * free[i]
+    pos.z -= z * over * 0.8 * free[i]
   }
   for (let round = 0; round < 4; round++) {
     for (const [i, j, open] of GAPS) {
