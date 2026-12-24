@@ -165,6 +165,7 @@ const finalLocal = new Vector3()
 const finalArmDir = new Vector3()
 const rotEuler = new Euler(0, 0, 0, 'YXZ')
 const traceRightAxis = new Vector3()
+const traceUpright = new Vector3()
 
 function boneMatrix(out: Matrix4, source: Vector3, target: Vector3, q: Quaternion) {
   boneOffset.copy(source).applyQuaternion(q)
@@ -658,8 +659,14 @@ class Touches {
   }
 }
 
-const PINKY_LEAN = 0.17
-const RING_LEAN = 0.05
+/** How far the bend of a finger follows its own direction, against the axis of the hand. */
+const HINGE = 0.85
+/** The shortest free thumb, for its length. A thumb in the air does not fold. */
+const THUMB_LONG = 0.93
+/** How far a thumb that plays close to the hand arches upright. */
+const THUMB_ARCH = 0.75
+const PINKY_LEAN = 0.06
+const RING_LEAN = 0.02
 /** The widest angle between two neighbours of which one is free, in radians. */
 const GAPS = [
   [1, 2, 0.2],
@@ -757,7 +764,21 @@ function gather(tips: Tip[], origin: Vector3, roots: Vector3[]) {
   for (let i = 0; i < 5; i++) {
     if (!free[i]) continue
     // An idle thumb lies near the hand.
-    if (i === 0) turn(0, Math.max(0, axis - THUMB_OPEN - angle(0)) * 0.8 * free[0])
+    if (i === 0) {
+      turn(0, Math.max(0, axis - THUMB_OPEN - angle(0)) * 0.8 * free[0])
+      const { pos } = tips[0]
+      const x = pos.x - origin.x - roots[0].x,
+        y = pos.y - origin.y - roots[0].y,
+        z = pos.z - origin.z - roots[0].z
+      const flat = Math.max(1, Math.hypot(x, z))
+      const long = Math.sqrt(Math.max(1, (digits[0].reach * THUMB_LONG) ** 2 - y * y))
+      const more = limit(long / flat - 1, 0, 0.3) * free[0] ** 2
+      // Nor does it stay behind over the old key when the hand moves on.
+      const less = Math.min(0, long / flat - 1) * 0.8 * free[0]
+      pos.x += x * (more + less)
+      pos.z += z * (more + less)
+      continue
+    }
     // Idle fingers curl. They do not lie straight over the keys.
     const { pos } = tips[i]
     const x = pos.x - origin.x - roots[i].x,
@@ -799,6 +820,12 @@ function trace(i: number, tip: Tip, points: Vector3[], q: Quaternion) {
     // side, and the thumb then points across the keys however the pad is placed.
     const curl = ease((1 - tip.pin) * 3.22)
     traceUp.x += curl * 0.45
+    // A thumb that plays close to the hand arches over the key. Bent in the plane of the hint, its
+    // end would hook to the side.
+    const near = tip.pin * ease((0.97 - distance / d.reach) / 0.12)
+    traceUpright.set(0, 1, 0).addScaledVector(traceDir, -traceDir.y)
+    if (near > 0 && traceUpright.lengthSq() > 0.01)
+      traceUp.normalize().lerp(traceUpright.normalize(), THUMB_ARCH * near)
   } else {
     // Align flexion with the wrist sagittal plane perpendicular to the knuckle axis when reaching forward,
     // preventing abducted fingers from jutting PIP joints sideways into neighbors.
@@ -811,6 +838,12 @@ function trace(i: number, tip: Tip, points: Vector3[], q: Quaternion) {
       traceUp.set(lat, 1, -1.35).applyQuaternion(q)
       traceUp.addScaledVector(traceDir, -traceUp.dot(traceDir)).normalize()
     }
+    // The middle and end joints of a finger are hinges. A finger that points to the side bends
+    // along its own direction, so it looks straight from above.
+    traceUpright.set(0, 1, 0).addScaledVector(traceDir, -traceDir.y)
+    const flat = traceUpright.length()
+    if (flat > 0.05)
+      traceUp.lerp(traceUpright.divideScalar(flat), HINGE * ease((flat - 0.2) / 0.4)).normalize()
     // Curled fingers converge towards the middle of the palm. Lean the plane of the outer two
     // outwards, so the middle joint stands out a little and the tip comes back in.
     if (i > 2) {
@@ -1301,6 +1334,62 @@ function comfort(bend: number) {
   return Math.sign(bend) * (EASY + room * Math.tanh(over / room))
 }
 
+/** How far the wrist rises before the loudest attack, and how far it sinks after it, in mm. */
+const RISE = 13
+const SINK = 6
+
+/**
+ * The weight of the arm. A loud attack falls from higher and sinks deeper into the keys, a soft
+ * one comes from close by. In a fast passage there is no time for it, and the fingers do the work.
+ */
+class Weight {
+  /** The time, the room before, the room after and the force of each attack. */
+  private readonly attacks: [number, number, number, number][] = []
+  constructor(notes: Strike[]) {
+    const sorted = [...notes].sort((a, b) => a.time - b.time)
+    for (const n of sorted) {
+      const force = smoother(limit((n.velocity - 0.16) / 0.5))
+      const last = this.attacks.at(-1)
+      // The notes of a chord make one attack.
+      if (last && n.time - last[0] < 0.06) last[3] = Math.max(last[3], force)
+      else this.attacks.push([n.time, Infinity, Infinity, force])
+    }
+    for (let i = 1; i < this.attacks.length; i++) {
+      const gap = this.attacks[i][0] - this.attacks[i - 1][0]
+      this.attacks[i][1] = this.attacks[i - 1][2] = gap
+    }
+  }
+  at(t: number) {
+    let l = 0
+    let r = this.attacks.length
+    while (l < r) {
+      const m = (l + r) >> 1
+      if (this.attacks[m][0] > t) r = m
+      else l = m + 1
+    }
+    let height = 0
+    const next = this.attacks[l]
+    if (next) {
+      const time = Math.min(0.42, next[1] * 0.6)
+      const x = (next[0] - t) / time
+      if (x < 1) height += RISE * next[3] * ease((next[1] - 0.16) / 0.4) * Math.sin(Math.PI * x) ** 2
+    }
+    const last = this.attacks[l - 1]
+    if (last) {
+      const time = Math.min(0.36, last[2] * 0.4)
+      const x = (t - last[0]) / time
+      if (x < 1) height -= SINK * last[3] * ease((last[2] - 0.16) / 0.4) * Math.sin(Math.PI * x) ** 2
+    }
+    return height
+  }
+}
+const weights = new WeakMap<Part, Weight>()
+function weigh(part: Part, t: number) {
+  let weight = weights.get(part)
+  if (!weight) weights.set(part, (weight = new Weight(part.all)))
+  return weight.at(t)
+}
+
 /** Wrist to elbow, in millimetres. */
 const FOREARM = 266
 
@@ -1318,6 +1407,9 @@ export class HandPose {
     const q = rotation(wrist, this.rot)
     const origin = this.origin.copy(path.origin)
     const tips = (this.tips = digits.map((_, i) => goal(t, part, i, wrist, path.pads[i])))
+    const height = weigh(part, t)
+    origin.y += height
+    for (const tip of tips) if (!tip.touch) tip.pos.y += height * (1 - tip.pin)
     const roots = digits.map((d) => d.joints[0].clone().applyQuaternion(q))
     gather(tips, origin, roots)
     for (let i = 0; i < 5; i++) {
