@@ -3,7 +3,7 @@ import type { Stage } from '../contract'
 import { GLANCE, type Thoughts } from '../stage/motion/mind'
 import { chooseFingers, type Held, type Place } from './fingers'
 import { accompany, patterns, type Chord } from './music'
-import type { LiveSound, Voice } from './sound'
+import { HIGH, LOW, type LiveSound, type Voice } from './sound'
 
 /** Played notes leave the top of the picture after this time, in seconds. */
 const VISIBLE = 13
@@ -14,6 +14,8 @@ const SOUND_AHEAD = 0.12
 const NOW = 2
 /** Pressed this far below the middle, a key belongs to the left hand. */
 const SPLIT = 57
+/** A resting hand stays at least this many keys away from the other hand. */
+const ROOM = 13
 
 interface Live extends PlayedNote {
   /** What holds the key: a pointer, a computer key, or the pattern of the left hand. */
@@ -177,11 +179,9 @@ export class Player {
       n.release = Math.max(n.time + 0.02, time - 0.03)
       this.damp(n, time)
     }
-    const other: Hand = hand === 'left' ? 'right' : 'left'
-    // The left hand is busy with its pattern, so the right hand takes all other keys.
-    const hands = by === 'band' ? [hand] : this.band ? (['right'] as Hand[]) : [hand, other]
+    const hands = this.handsFor(by, pitches, hand, time)
     let grip: ReturnType<typeof chooseFingers>
-    let used = hands[0]
+    let used = hands[0] ?? hand
     for (const h of hands) {
       const held: Held[] = this.notes
         .filter((n) => n.hand === h && n.fingered && n.leaves > time)
@@ -190,7 +190,7 @@ export class Player {
       used = h
       if (grip) break
     }
-    if (!grip) {
+    if (!grip && hands.length) {
       // The hand gives up what it holds and moves to the new keys, as a player would.
       used = hands[0]
       for (const n of this.notes)
@@ -215,6 +215,50 @@ export class Player {
         leaves: release,
       })
     })
+  }
+
+  /** The hands that may take a key, the best one first. They never cross for it. */
+  private handsFor(by: string, pitches: number[], hand: Hand, time: number): Hand[] {
+    if (by === 'band') return [hand]
+    const low = Math.min(...pitches)
+    const high = Math.max(...pitches)
+    const holds = (h: Hand) =>
+      this.notes.filter((n) => n.hand === h && n.fingered && n.leaves > time).map((n) => n.pitch)
+    const free: Hand[] = []
+    if (high < Math.min(...holds('right'))) free.push('left')
+    if (low > Math.max(...holds('left'))) free.push('right')
+    // The left hand is busy with its pattern. A key inside or below it sounds without a hand, but
+    // the thumbs may share the top of it.
+    if (this.band) {
+      const pattern = this.notes
+        .filter((n) => n.by === 'band' && n.release > time - 0.3)
+        .map((n) => n.pitch)
+      return low > Math.max(...pattern) - 6 ? ['right'] : []
+    }
+    const last = this.places
+    const near = (h: Hand) => {
+      const place = last[h]?.pitch
+      return place === undefined || Math.abs(place - (low + high) / 2) < ROOM
+    }
+    // The other hand helps only from close by, and only on its own side.
+    return free.filter((h) => h === hand || near(h)).sort((a) => (a === hand ? -1 : 1))
+  }
+
+  /** Where a hand without keys waits: over its last key, or further out if the other hand is there. */
+  private waiting(hand: Hand, own: Live[]) {
+    const pitch = own.at(-1)?.pitch ?? (hand === 'left' ? 48 : 67)
+    const from = own.at(-1)?.time ?? -1
+    const t = this.now
+    // Only a hand that played later pushes this one away.
+    const others = this.notes
+      .filter((n) => n.hand !== hand && n.fingered && n.time > from && n.release > t - 1.2)
+      .map((n) => n.pitch)
+    const last = this.notes.filter((n) => n.hand !== hand && n.fingered && n.time <= t).at(-1)
+    if (last && last.time > from) others.push(last.pitch)
+    if (!others.length) return pitch
+    return hand === 'left'
+      ? Math.max(LOW + 5, Math.min(pitch, Math.min(...others) - ROOM))
+      : Math.min(HIGH - 5, Math.max(pitch, Math.max(...others) + ROOM))
   }
 
   private tick() {
@@ -271,7 +315,7 @@ export class Player {
         // The hand rests over the last key it played.
         const seat = own.at(-1)
         const finger = seat?.finger ?? 3
-        const pitch = seat?.pitch ?? (hand === 'left' ? 48 : 67)
+        const pitch = this.waiting(hand, own)
         near.push({ ...(seat ?? this.seat(hand)), pitch, finger, time: t - 1.4, release: t - 1.2,
           leaves: t - 1.2 })
       }
