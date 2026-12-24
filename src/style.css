@@ -32,7 +32,7 @@ main {
   mask-image: linear-gradient(black 85%, transparent);
 }
 body:has(main:not([hidden])) canvas {
-  filter: blur(22px) brightness(0.7);
+  filter: blur(22px) brightness(0.62);
 }
 h1 {
   margin: 0;
@@ -81,6 +81,10 @@ h2 {
   text-transform: uppercase;
   color: #71727c;
   margin: 38px 0 12px;
+}
+section > p {
+  margin: 44px 0;
+  font: italic 18px var(--book);
 }
 section button {
   display: flex;
@@ -700,8 +704,57 @@ nav button:is(:hover, :focus-visible, [aria-expanded='true']) {
   color: #fff;
   filter: drop-shadow(0 0 9px #bca9ffd9);
 }
+section button {
+  background: linear-gradient(90deg, #a78fe033, #a78fe010 45%, transparent 75%) no-repeat;
+  background-size: 0% 100%;
+}
+section button:hover,
+section button:focus-visible {
+  background-size: 100% 100%;
+  text-shadow: 0 0 18px #cbb8ffb3;
+}
+section button:hover small,
+section button:focus-visible small {
+  color: #d2d2da;
+}
 section:has(button:hover) button:not(:hover) {
   opacity: 0.5;
+}
+input[type='search']::-webkit-search-cancel-button {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  cursor: pointer;
+  background:
+    linear-gradient(45deg, transparent 42%, #e6e8f1 42% 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, #e6e8f1 42% 58%, transparent 58%);
+}
+/* The title and the search stay in place. Only the list scrolls, and it fades at both ends. */
+@media (min-height: 520px) {
+  main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: hidden;
+    padding-bottom: 0;
+    mask-image: none;
+  }
+  main > * {
+    flex-shrink: 0;
+  }
+  main section {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow: auto;
+    margin-top: 14px;
+    padding: 14px 0 100px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(transparent, black 26px, black 82%, transparent);
+  }
+  main section h2:first-child {
+    margin-top: 12px;
+  }
 }
 /* The search field shows focus as a lit line under it. */
 input[type='search']:focus-visible {

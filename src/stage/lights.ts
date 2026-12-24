@@ -62,8 +62,8 @@ const PRESETS: Record<Lighting, Preset> = {
     sky: [0.012, 0.013, 0.024], ground: [0, 0, 0], hemi: 1,
   },
   studio: {
-    key: [1, 1, 1], keyPower: 1.7, keyFrom: [-500, 1800, -40], keyTo: [-130, 0, -60],
-    angle: 0.62, penumbra: 0.5, pool: [4, 0, 0.36, 0.1], near: -0.24, shadow: [6, 0.6],
+    key: [1, 1, 1], keyPower: 1.5, keyFrom: [-500, 1800, -40], keyTo: [-60, 0, -60],
+    angle: 0.62, penumbra: 0.75, pool: [4, 0, 0.4, 0.1], near: -0.24, shadow: [6, 0.6],
     fill: [0.9, 0.92, 1], fillPower: 0.3, fillFrom: [900, 700, 1200],
     rim: [1, 1, 1], rimPower: 0.3, rimFrom: [0, 600, -1500],
     sky: [0.07, 0.07, 0.075], ground: [0.02, 0.02, 0.02], hemi: 1,
@@ -78,24 +78,24 @@ const PRESETS: Record<Lighting, Preset> = {
   // Low from the right. Seen from this light the keyboard runs along screen up, so the cookie
   // fades the warm light out towards the bass and the violet fill takes over there.
   golden: {
-    key: [1, 0.68, 0.35], keyPower: 3.2, keyFrom: [1350, 1450, 200], keyTo: [-100, 0, -60],
+    key: [1, 0.65, 0.31], keyPower: 2.75, keyFrom: [1350, 1450, 200], keyTo: [-100, 0, -60],
     angle: 0.55, penumbra: 0.45, pool: [4, -0.05, 0.15, 0.18], near: -0.37, shadow: [6, 0.72],
-    fill: [0.55, 0.45, 0.6], fillPower: 1.1, fillFrom: [-1200, 1400, 200],
+    fill: [0.55, 0.45, 0.6], fillPower: 1.25, fillFrom: [-1200, 1400, 200],
     rim: [1, 0.75, 0.5], rimPower: 0.4, rimFrom: [-300, 400, -1500],
     sky: [0.05, 0.045, 0.06], ground: [0.01, 0.008, 0.01], hemi: 1,
   },
   // The cone and a narrow cookie together dim both ends of the keyboard.
   candle: {
-    key: [1, 0.64, 0.34], keyPower: 2.25, keyFrom: [-120, 1300, 100], keyTo: [-120, 0, -60],
-    angle: 0.55, penumbra: 0.7, pool: [0.46, 1, 1, 0.02], shadow: [5, 0.8],
+    key: [1, 0.61, 0.3], keyPower: 2.05, keyFrom: [-60, 1300, 100], keyTo: [-60, 0, -60],
+    angle: 0.55, penumbra: 0.8, pool: [0.43, 1, 1, 0.02], shadow: [5, 0.8],
     fill: [0.45, 0.25, 0.12], fillPower: 0.15, fillFrom: [-900, 500, 800],
     rim: [1, 0.6, 0.3], rimPower: 0.25, rimFrom: [0, 400, -1500],
     sky: [0.035, 0.022, 0.012], ground: [0.005, 0.003, 0], hemi: 1,
   },
   // Almost straight down on the middle. The soft cone darkens both ends of the keyboard.
   spotlight: {
-    key: [1, 0.95, 0.86], keyPower: 2.05, keyFrom: [-50, 1600, -200], keyTo: [-50, 0, -40],
-    angle: 0.45, penumbra: 0.8, pool: [0.335, 1, 1, 0], shadow: [3.5, 0.9],
+    key: [1, 0.95, 0.86], keyPower: 2, keyFrom: [-50, 1600, -200], keyTo: [-50, 0, -40],
+    angle: 0.45, penumbra: 0.8, pool: [0.322, 1, 1, 0], shadow: [3.5, 0.9],
     fill: [0.3, 0.3, 0.35], fillPower: 0.02, fillFrom: [-600, 800, 1400],
     rim: [1, 0.9, 0.8], rimPower: 0.2, rimFrom: [0, 500, -1500],
     sky: [0.005, 0.005, 0.006], ground: [0, 0, 0], hemi: 1,

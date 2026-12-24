@@ -741,7 +741,7 @@ const SLIP_PANEL = /* glsl */ `
 #include <lights_fragment_end>
 {
   // Only a light that leans far over reaches the slip in front of the keys.
-  totalEmissiveRadiance += softbox(vSlip.x) * smoothstep(.2, .34, abs(lean()));
+  totalEmissiveRadiance += softbox(vSlip.x) * .4 * smoothstep(.28, .36, abs(lean()));
   vec3 ray = reflect(normalize(vSlip - cameraPosition), vec3(0., 1., 0.));
   if (ray.z < -.05) {
     vec3 hit = vSlip + ray * ((-1200. - vSlip.z) / ray.z);
@@ -881,7 +881,7 @@ export function createPiano(): Piano {
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
         // The lid behind the edge of the rail stays black, so the notes fall in front of nothing.
-        totalEmissiveRadiance += softbox(vSlip.x) * step(-168., vSlip.z);`,
+        totalEmissiveRadiance += softbox(vSlip.x) * smoothstep(-168., -164., vSlip.z);`,
       )
   }
   const lipUniforms = {

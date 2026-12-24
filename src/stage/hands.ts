@@ -255,7 +255,8 @@ const SKIN_ROUGHNESS = 0.52
 
 function skinMaterial(bones: Bones, cover: Cover, glow: Glow, wrist: number) {
   const material = new MeshPhysicalMaterial({
-    color: 0xffffff,
+    // Lifts the skin texture to a warm, light tone.
+    color: new Color(1.38, 1.24, 1.08),
     roughness: SKIN_ROUGHNESS,
     metalness: 0,
     ior: 1.4,
