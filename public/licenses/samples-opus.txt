@@ -1,0 +1,53 @@
+Accurate-Salamander Grand Piano V6.3 — License and Attribution Notice
+
+Instrument: Accurate-Salamander Grand Piano V6.3 (Yamaha C5 concert grand)
+Original Recordings: Salamander Grand Piano V3 by Alexander Holm (2010)
+Original Source: https://archive.org/details/SalamanderGrandPianoV3
+Audio Samples License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+License URL: https://creativecommons.org/licenses/by/3.0/
+
+Physics Remaster & Master Tuning
+Project: Accurate-Salamander Project V6.3 by Chisato Yamauchi
+Project URL: https://www.ir.isas.jaxa.jp/~cyamauch/AccurateSalamander/
+88-Key Concert Grand Retuning: Hiroharu Narikawa
+License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+
+48 kHz / 16-bit Lossless FLAC Edition & SFZ Calibration
+Maintainer: Jeff Learman (December 2026)
+Repository: https://github.com/jlearman/zynthian-salamander-grand
+Audio Files License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+SFZ Sample Map License: CC0 1.0 Universal (Public Domain Dedication)
+
+Summary of Terms (CC BY 3.0)
+- Share: Copy and redistribute the material in any medium or format for any
+  purpose, even commercially.
+- Adapt: Remix, transform, and build upon the material for any purpose, even
+  commercially.
+- Attribution (BY): Give appropriate credit to Alexander Holm (and derivative
+  remaster contributors), provide a link to the license, and indicate if
+  changes were made.
+- Rendered Music: Audio and video performances rendered using these samples
+  carry no license restrictions on the resulting music; credit to the sample
+  authors is appreciated and embedded in exported video metadata.
+
+OpenPiano Adaptations (art/music/soundfont.ts)
+- All 480 note samples (30 minor-third roots across all 16 velocity layers)
+  and 69 sympathetic string-resonance release samples (23 roots across 3
+  velocity tiers) were standardized to 48,000 Hz 16-bit stereo lossless FLAC
+  using high-order windowed-sinc resampling to preserve sub-cent header tuning
+  for universal browser Web Audio decoding.
+- Note attacks were trimmed by their calibrated 16 ms lead-in (768 samples at
+  48 kHz) with a 1 ms anti-click onset ramp.
+- All 88 chromatic key-release noises and 4 pedal down/up action noises were
+  packed into a single lossless 48 kHz 16-bit stereo file (mechanics.flac).
+- Per-key tuning, per-layer gain trim, damper release decay, and sympathetic
+  string-resonance attenuation values were extracted from the CC0 SFZ map into
+  packages/audio/src/calibration.json.
+
+Changes by the 3d-synthesia contributors (2026)
+We transcoded OpenPiano's FLAC samples to lossy Ogg Opus using FFmpeg
+and libopus at 48 kHz stereo, 96 kbit/s variable bitrate. The decoder
+applies the Opus pre-skip. The compatibility probe uses the first 20 ms
+of 60-1 at 32 kbit/s. The FLAC files remain available for fallback.
+Playback softens the treble and adds hall reverb. The samples remain
+under CC BY 3.0 Unported, https://creativecommons.org/licenses/by/3.0/

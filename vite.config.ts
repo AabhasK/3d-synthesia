@@ -1,3 +1,4 @@
+import { sampleTransform } from './scripts/sample-transform.ts'
 import { defineConfig } from 'vite'
 import { cpSync, existsSync, statSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
@@ -10,6 +11,7 @@ export default defineConfig({
   optimizeDeps: { entries: ['index.html'] },
   build: { copyPublicDir: false, license: { fileName: 'third-party.md' } },
   plugins: [
+    { name: 'progressive-samples', enforce: 'pre', transform: sampleTransform },
     {
       name: 'piano-assets',
       configureServer(server) {
