@@ -31,9 +31,12 @@ const titleCard = document.createElement('div')
 titleCard.id = 'title-card'
 titleCard.setAttribute('aria-hidden', 'true')
 canvas.after(titleCard)
-let introTimer = 0
+/** True from the choice of a piece or a press of Play until the audio clock runs. */
+let starting = false
+let starts = 0
+/** Seconds of silence before the score, in which the first notes fall from the top. */
+let leadIn = 0
 let cardTimer = 0
-let pendingNotes: Parameters<Stage['setNotes']>[0] | undefined
 
 function dismissCard() {
   clearTimeout(cardTimer)
@@ -55,12 +58,6 @@ function showCard(title: string, composer?: string) {
   cardTimer = window.setTimeout(dismissCard, reduced.matches ? 3500 : 4100)
 }
 
-function finishIntro() {
-  clearTimeout(introTimer)
-  introTimer = 0
-  if (pendingNotes) stage?.setNotes(pendingNotes)
-  pendingNotes = undefined
-}
 let stage: Stage | undefined
 let generation = 0,
   timer = 0,
@@ -99,6 +96,11 @@ const ready = import('./stage/index')
 const featured = [141, 88, 29, 303, 41, 192, 103, 286, 15, 121, 80, 195, 231, 252]
 // Let the final notes and hall reflections decay before advancing to another piece.
 const releaseTailSeconds = 4
+/** The time that a note takes from the top of the screen to the keys. */
+const fallSeconds = 3.4
+function delay<T extends { time: number }>(items: readonly T[], seconds: number): T[] {
+  return items.map((item) => ({ ...item, time: item.time + seconds }))
+}
 function clock(t: number) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 }
@@ -160,9 +162,7 @@ get('#credits').onclick = () => {
   dialog.showModal()
 }
 function library() {
-  clearTimeout(introTimer)
-  introTimer = 0
-  pendingNotes = undefined
+  starting = false
   dismissCard()
   counter?.stop()
   generation++
@@ -220,9 +220,22 @@ async function load(source: Piece | File) {
     const error = await ready
     if (id !== generation) return
     if (!stage) throw Error(error || 'The piano needs WebGL 2.')
-    stage.setNotes([])
-    const duration = result.score.duration + releaseTailSeconds
-    piano.load({ ...result.score, duration }, true)
+    // The silence is part of the score, so notes, hands and sound share one clock from the start.
+    leadIn = Math.max(0, fallSeconds - result.notes[0].time)
+    const { score } = result
+    const duration = leadIn + score.duration + releaseTailSeconds
+    piano.load(
+      {
+        ...score,
+        notes: delay(score.notes, leadIn),
+        pedals: delay(score.pedals, leadIn),
+        duration,
+      },
+      true,
+    )
+    stage.setNotes(
+      delay(result.notes, leadIn).map((note) => ({ ...note, release: note.release + leadIn })),
+    )
     position.max = String(duration)
     position.value = '0'
     position.removeAttribute('aria-valuetext')
@@ -237,16 +250,9 @@ async function load(source: Piece | File) {
     wake()
     if (document.body.matches(':focus-visible') || keyboard) get('#play').focus()
     notify()
-    pendingNotes = result.notes
-    // Warm the sample bank while the piano is at rest. Play retries failed loads.
-    void piano.prepareWindow(0, 14).catch(() => {})
     stage.frame(0, false)
     showCard(title, current?.composer)
-    introTimer = window.setTimeout(() => {
-      if (id !== generation) return
-      finishIntro()
-      void startAudio()
-    }, 2000)
+    void startAudio()
   } catch (e) {
     if (id === generation) {
       library()
@@ -275,6 +281,8 @@ async function startAudio() {
   const timeout = window.setTimeout(() => {
     if (id === generation && !piano.audible) notify(audioMessage)
   }, 1800)
+  const run = ++starts
+  starting = true
   try {
     await piano.play()
     if (id === generation) notify(piano.audible ? '' : audioMessage)
@@ -286,16 +294,16 @@ async function startAudio() {
           : audioMessage,
       )
   } finally {
+    if (run === starts) starting = false
     clearTimeout(timeout)
   }
 }
 function toggle() {
   if (footer.hidden) return
-  if (introTimer) {
-    finishIntro()
-    dismissCard()
-  } else if (piano.playing) piano.pause()
-  else {
+  if (starting || piano.playing) {
+    starting = false
+    piano.pause()
+  } else {
     if (piano.time >= Number(position.max) - 0.01) piano.seek(0)
     void startAudio()
   }
@@ -323,11 +331,8 @@ get('#mute').onclick = () => {
 updateRange(volume)
 piano.volume = 0.85
 function seek(seconds: number) {
-  const starting = Boolean(introTimer)
-  finishIntro()
   dismissCard()
   piano.seek(seconds)
-  if (starting) void startAudio()
 }
 position.oninput = () => seek(position.valueAsNumber)
 get('#full').onclick = async () => {
@@ -458,7 +463,7 @@ function draw() {
     stage?.frame(t, piano.playing && !reduced.matches)
     position.value = String(t)
     updateRange(position)
-    const elapsed = clock(t) + ' / ' + clock(+position.max)
+    const elapsed = clock(Math.max(0, t - leadIn)) + ' / ' + clock(+position.max - leadIn)
     if (position.getAttribute('aria-valuetext') !== elapsed) {
       position.setAttribute('aria-valuetext', elapsed)
       get('#track div').textContent = (current ? current.composer + ' · ' : '') + elapsed
@@ -478,7 +483,7 @@ function draw() {
       const others = pieces.filter((p) => p !== current)
       void load(others[Math.floor(Math.random() * others.length)])
     }
-    const active = Boolean(introTimer) || piano.playing
+    const active = starting || piano.playing
     if (last !== active) {
       last = active
       get('#play').innerHTML = last ? '<i data-lucide="pause"></i>' : '<i data-lucide="play"></i>'
