@@ -1,0 +1,46 @@
+.sheet-view {
+  position: fixed;
+  top: max(2.2vh, env(safe-area-inset-top));
+  inset-inline: 0;
+  margin: auto;
+  width: min(96vw, 1220px);
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint;
+  background: linear-gradient(100deg, #080b12d9, #10151def 50%, #080b12d9);
+  border-radius: 12px;
+  box-shadow: 0 9px 35px #0003, inset 0 0 0 1px #ffffff0d;
+}
+.sheet-view > div:first-child {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.sheet-view img {
+  position: absolute;
+  inset-inline: 0;
+  width: 100%;
+  height: var(--system-height);
+  object-fit: contain;
+  filter: invert(1) sepia(0.14);
+  opacity: 0.91;
+}
+.sheet-view span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 2px;
+  height: var(--system-height);
+  background: linear-gradient(transparent, #a7dcff 16% 84%, transparent);
+  box-shadow: 0 0 12px #68beff80;
+  will-change: transform;
+}
+.sheet-view [role='status']:not(:empty) {
+  padding: 14px;
+  text-align: center;
+  color: #dde6f3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-view > div:first-child { transition: none !important; }
+}

@@ -75,6 +75,7 @@
       <form method="dialog"><button aria-label="Close">×</button></form>
       <article></article>
     </dialog>
+    <div id="sheet" hidden></div>
     <footer hidden>
       <input id="position" type="range" min="0" step="any" value="0" aria-label="Position" />
       <nav>
@@ -96,6 +97,13 @@
           value=".85"
           aria-label="Volume"
         />
+        <button id="sheet-toggle" hidden aria-label="Sheet music" aria-pressed="false"
+          aria-controls="sheet" aria-keyshortcuts="S" title="Sheet music (S)">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.5" aria-hidden="true">
+            <path d="M2 4.5Q7 3 12 6Q17 3 22 4.5V20Q17 18 12 21Q7 18 2 20ZM12 6V21M4 9l6 1m-6 2 6 1m-6 2 6 1m4-6 6-1m-6 4 6-1m-6 4 6-1"/>
+          </svg>
+        </button>
         <div id="looks"></div>
         <button id="full" aria-label="Full screen"><i data-lucide="maximize"></i></button>
       </nav>

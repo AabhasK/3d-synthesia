@@ -1,0 +1,20 @@
+Verovio 5.6.0 — score engraving
+Copyright the RISM Digital Center and Verovio contributors.
+Project and authors: https://www.verovio.org/
+Package: https://www.npmjs.com/package/verovio/v/5.6.0
+Source for this release, including build instructions and third-party notices:
+https://github.com/rism-digital/verovio/tree/version-5.6.0
+
+The unmodified modular toolkit and its WebAssembly build are used in a
+dedicated worker. Our MusicXML input, layout settings, score positioning
+and display code are separate from the library. Verovio is free software
+under the GNU Lesser General Public License version 3 or any later version.
+It is distributed without warranty, including any implied warranty of
+merchantability or fitness for a particular purpose.
+
+GNU LGPL v3: https://www.gnu.org/licenses/lgpl-3.0.txt
+GNU GPL v3 (incorporated by the LGPL): https://www.gnu.org/licenses/gpl-3.0.txt
+
+To rebuild with a modified library, replace the verovio dependency with
+the compatible local package, install dependencies and run pnpm build.
+The application's MIT licence does not replace the library's licence.

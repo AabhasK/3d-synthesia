@@ -21,3 +21,7 @@ Parts of this project were written with AI coding assistants.
 `src/fingering/printed.json` holds finger numbers from scores of the [Mutopia Project](https://www.mutopiaproject.org) and CC0 scores on MuseScore, found through PDMX. The file is under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The scores and typesetters are listed in [the notice](public/licenses/printed-fingers.txt).
 
 `src/fingering/edited.json` holds finger numbers from MusicXML editions of the printed music. The licenses of those editions are not known, thus the CC BY-SA license does not cover this file. To remove it, delete the file and its use in `src/fingering/printed.ts`.
+
+Sheet engraving uses [Verovio 5.6.0](https://github.com/rism-digital/verovio/tree/version-5.6.0)
+by the RISM Digital Center and contributors, unmodified under
+[LGPL 3.0 or later](public/licenses/verovio.txt).

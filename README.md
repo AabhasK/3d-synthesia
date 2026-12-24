@@ -32,7 +32,7 @@ If you cloned without submodules, run `git submodule update --init --depth 1`. T
 - `src/contract.ts` is the interface between the picture and the rest of the app.
 - The rest of `src/` is the song list, the controls and the player.
 
-MIDI and MusicXML files that you open stay on your device. A MusicXML score plays with its own dynamics, articulation, tempo changes, repeats and finger numbers.
+MIDI and MusicXML files that you open stay on your device. A MusicXML score plays with its own dynamics, articulation, tempo changes, repeats and finger numbers. Press S to see its sheet music.
 
 ## Credits and license
 

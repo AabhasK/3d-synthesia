@@ -1,4 +1,5 @@
 import './style.css'
+import { sheetControl } from './sheet/control'
 import credits from './credits.html?raw'
 import { statistics } from './statistics'
 import { Piano } from '@openpiano/audio'
@@ -21,6 +22,7 @@ const canvas = get<HTMLCanvasElement>('canvas'),
   status = get('output')
 const dialog = get<HTMLDialogElement>('dialog')
 const piano = new Piano()
+const sheet = sheetControl(get('#sheet'), get<HTMLButtonElement>('#sheet-toggle'))
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const graphicsMessage =
   'This piano needs WebGL 2. Enable hardware acceleration or try another browser.'
@@ -80,6 +82,7 @@ function notify(text = '', delay = 0) {
   if (delay) timer = window.setTimeout(() => notify(), delay)
 }
 function resize() {
+  sheet.size()
   stage?.size(innerWidth, innerHeight, Math.min(devicePixelRatio, 1.5) * scale)
   if (footer.hidden) stage?.frame(piano.time, false)
 }
@@ -164,6 +167,7 @@ get('#credits').onclick = () => {
   dialog.showModal()
 }
 function library() {
+  sheet.set()
   starting = false
   dismissCard()
   counter?.stop()
@@ -237,8 +241,9 @@ async function load(source: Piece | File) {
     const title = source instanceof File ? source.name : source.title
     const piece = source instanceof File ? undefined : pieceId(source)
     let duration = 0
-    const { notes, thoughts } = await read(bytes, title, piece, ({ score, leadIn: silence }) => {
+    const { notes, thoughts } = await read(bytes, title, piece, ({ score, leadIn: silence, sheet: page }) => {
       if (id !== generation) return
+      sheet.set(page)
       leadIn = silence
       duration = score.duration + releaseTailSeconds
       piano.load({ ...score, duration }, true)
@@ -449,6 +454,7 @@ window.onkeydown = (e) => {
     else if (!footer.hidden) get('#back').click()
   }
   if (footer.hidden || e.target instanceof HTMLInputElement) return
+  sheet.key(e)
   if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault()
     toggle()
@@ -472,6 +478,7 @@ let last = false
 function draw() {
   if (!footer.hidden) {
     const t = piano.time
+    sheet.frame(t)
     counter?.tick(piano.playing)
     stage?.frame(t, piano.playing && !reduced.matches)
     position.value = String(t)
