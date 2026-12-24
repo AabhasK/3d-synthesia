@@ -356,6 +356,8 @@ const pace = (u: number) => mix(u, ease(u), 0.6)
 
 /** The even speed of the hand in a leap, in millimetres per second. */
 const LEAP = 1100
+/** The longest way between two notes of one position of the hand, in millimetres. */
+const SAME = 60
 /** The shortest time in which a key goes down, in seconds. */
 const STRIKE = 0.02
 
@@ -370,8 +372,13 @@ function release(part: Part) {
     const n = all[i]
     let j = i + 1
     while (j < all.length && all[j].down <= n.down + CHORD) j++
-    // Notes that sound well before the end of this one belong to the same position.
-    while (j < all.length && all[j].down < n.leave - 0.03) j++
+    // Notes within reach that start well before the end of this one belong to the same position.
+    while (
+      j < all.length &&
+      all[j].down < n.leave - 0.03 &&
+      Math.abs(all[j].center - n.center) < SAME
+    )
+      j++
     if (j === all.length) continue
     const next = all[j].down
     let way = 0
