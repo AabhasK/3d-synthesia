@@ -515,9 +515,9 @@ const OPENING = [
   [-0.05, 0.75],
 ] as const
 /** The widest angle of an idle thumb from the axis of the hand, in radians. */
-const THUMB_OPEN = 0.62
+const THUMB_OPEN = 0.8
 /** The distance of an idle pad from its knuckle, as a share of the length of the finger. */
-const CURL = [0.86, 0.7, 0.7, 0.7, 0.72]
+const CURL = [0.9, 0.78, 0.78, 0.78, 0.8]
 /** A finger reaches out of its natural range for a key only this close to the contact, in seconds. */
 const STRETCH_TIME = 0.07
 
