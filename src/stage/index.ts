@@ -1,4 +1,5 @@
 import { Scene, WebGLRenderer, PCFShadowMap, NoToneMapping, LinearSRGBColorSpace } from 'three'
+import type { Thoughts } from './motion/mind'
 import { Action, clonePoseSnapshot, createPoseSnapshot, Performer, prepare } from './motion'
 import type { PoseSnapshot } from './motion'
 import type { PlayedNote } from '@openpiano/score'
@@ -59,11 +60,11 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
   setLook({ ...defaultLook, ...look }, 0)
 
   return {
-    setNotes(list: PlayedNote[]) {
+    setNotes(list: PlayedNote[], thoughts?: Thoughts) {
       const { keysDown, events } = prepare(list)
       blend = drawn ? { from: clonePoseSnapshot(pose), left: HAND_BLEND } : undefined
       action = new Action(keysDown)
-      performer = new Performer(events, drawn)
+      performer = new Performer(events, drawn, thoughts)
       notes.setNotes(list)
     },
     setLook(next) {

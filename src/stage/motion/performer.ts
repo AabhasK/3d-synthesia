@@ -13,7 +13,7 @@ import {
   surface,
 } from './action'
 import type { Strike } from './action'
-import { Mind, place } from './mind'
+import { Mind, place, type Thoughts } from './mind'
 
 const digits = skeleton.map((points, i) => {
   const joints = points.map((p) => new Vector3(...p))
@@ -1107,10 +1107,13 @@ export class Performer {
   private readonly gesture: Gesture
   private readonly sway = new Map<number, number>()
   lean = 0
-  /** `onKeys` starts the hands at the first notes, for a new score while the hands play. */
-  constructor(notes: Strike[], onKeys = false) {
+  /**
+   * `onKeys` starts the hands at the first notes, for a new score while the hands play.
+   * `thoughts` come from `think` for the same notes. Without them, this constructor is slow.
+   */
+  constructor(notes: Strike[], onKeys = false, thoughts?: Thoughts) {
     this.parts = [new Part(notes, 'left', onKeys), new Part(notes, 'right', onKeys)]
-    const mind = new Mind(this.parts)
+    const mind = new Mind(this.parts, thoughts)
     for (const part of this.parts) settle(part, mind)
     this.paths = this.parts.map((p) => new Path(p, mind))
     this.gesture = new Gesture((t) => {

@@ -62,7 +62,12 @@ let stage: Stage | undefined
 let generation = 0,
   timer = 0,
   idle = 0
-let worker: Worker | undefined
+function createReader() {
+  return new Worker(new URL('./fingering/read.worker.ts', import.meta.url), { type: 'module' })
+}
+/** Made before the first choice, so that its code is ready. Replaced if a choice interrupts it. */
+let worker = createReader()
+let reading = false
 const icons = { ArrowLeft, Play, Pause, Maximize, Shirt, Lamp, Droplet, Camera, Volume2 }
 let current: Piece | undefined
 let scale = 1,
@@ -98,9 +103,6 @@ const featured = [141, 88, 29, 303, 41, 192, 103, 286, 15, 121, 80, 195, 231, 25
 const releaseTailSeconds = 4
 /** The time that a note takes from the top of the screen to the keys. */
 const fallSeconds = 3.4
-function delay<T extends { time: number }>(items: readonly T[], seconds: number): T[] {
-  return items.map((item) => ({ ...item, time: item.time + seconds }))
-}
 function clock(t: number) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 }
@@ -166,7 +168,11 @@ function library() {
   dismissCard()
   counter?.stop()
   generation++
-  worker?.terminate()
+  if (reading) {
+    worker.terminate()
+    worker = createReader()
+    reading = false
+  }
   piano.pause()
   notify()
   main.hidden = get('#credits').hidden = false
@@ -179,25 +185,38 @@ get('#back').onclick = () => {
   library()
   search.focus({ preventScroll: true })
 }
-function parse(bytes: ArrayBuffer, name: string, piece?: string) {
-  return new Promise<Exclude<WorkerResponse, { error: string }>>((resolve, reject) => {
-    const reader = new Worker(new URL('./fingering/read.worker.ts', import.meta.url), {
-      type: 'module',
-    })
-    worker = reader
+type Reply<K extends string> = Extract<WorkerResponse, Record<K, unknown>>
+/** Read a file in the worker. `onScore` runs first, the promise resolves with the fingers. */
+function read(
+  bytes: ArrayBuffer,
+  name: string,
+  piece: string | undefined,
+  onScore: (reply: Reply<'score'>) => void,
+) {
+  return new Promise<Reply<'notes'>>((resolve, reject) => {
+    const reader = worker
+    reading = true
+    const fail = (text: string) => {
+      if (reader === worker) reading = false
+      reject(Error('Cannot read this MIDI file.' + text))
+    }
     reader.onerror = () => {
-      reader.terminate()
-      reject(Error('Cannot read this MIDI file.'))
+      if (reader === worker) {
+        reader.terminate()
+        worker = createReader()
+        reading = false
+      }
+      fail('')
     }
     reader.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
-      reader.terminate()
-      if ('error' in data)
-        reject(
-          Error('Cannot read this MIDI file. Choose a valid .mid or .midi file with piano notes.'),
-        )
-      else resolve(data)
+      if ('error' in data) fail(' Choose a valid .mid or .midi file with piano notes.')
+      else if ('score' in data) onScore(data)
+      else {
+        reading = false
+        resolve(data)
+      }
     }
-    reader.postMessage({ bytes, name, piece } satisfies WorkerRequest, [bytes])
+    reader.postMessage({ bytes, name, piece, fall: fallSeconds } satisfies WorkerRequest, [bytes])
   })
 }
 async function load(source: Piece | File) {
@@ -216,26 +235,20 @@ async function load(source: Piece | File) {
     const bytes = await data.arrayBuffer()
     if (id !== generation) return
     const title = source instanceof File ? source.name : source.title
-    const result = await parse(bytes, title, source instanceof File ? undefined : pieceId(source))
+    const piece = source instanceof File ? undefined : pieceId(source)
+    let duration = 0
+    const { notes, thoughts } = await read(bytes, title, piece, ({ score, leadIn: silence }) => {
+      if (id !== generation) return
+      leadIn = silence
+      duration = score.duration + releaseTailSeconds
+      piano.load({ ...score, duration }, true)
+      // Start the downloads now. `play` waits for them and reports a failure.
+      void piano.prepareWindow(0, 5).catch(() => {})
+    })
     const error = await ready
     if (id !== generation) return
     if (!stage) throw Error(error || 'The piano needs WebGL 2.')
-    // The silence is part of the score, so notes, hands and sound share one clock from the start.
-    leadIn = Math.max(0, fallSeconds - result.notes[0].time)
-    const { score } = result
-    const duration = leadIn + score.duration + releaseTailSeconds
-    piano.load(
-      {
-        ...score,
-        notes: delay(score.notes, leadIn),
-        pedals: delay(score.pedals, leadIn),
-        duration,
-      },
-      true,
-    )
-    stage.setNotes(
-      delay(result.notes, leadIn).map((note) => ({ ...note, release: note.release + leadIn })),
-    )
+    stage.setNotes(notes, thoughts)
     position.max = String(duration)
     position.value = '0'
     position.removeAttribute('aria-valuetext')

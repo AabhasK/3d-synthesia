@@ -1,8 +1,8 @@
 import { Quaternion, Vector3 } from 'three'
 import skeleton from '../../../engine/packages/motion/src/data/rig.json'
 import model from './pose.json'
-import { home, limit } from './action'
-import type { Part } from './action'
+import type { PlayedNote } from '@openpiano/score'
+import { home, limit, Part, prepare } from './action'
 
 /*
  * The resting pose of a hand, learned from recordings of pianists. A small convolutional network
@@ -157,11 +157,22 @@ class Score {
   }
 }
 
+/** Output of the network for each hand, in chunks of frames. */
+export type Thoughts = Map<number, Float32Array[][]>
+
 export class Mind {
   private readonly scores: [Score, Score]
-  private readonly chunks = new Map<number, Float32Array[][]>()
-  constructor(parts: [Part, Part]) {
+  private readonly chunks: Thoughts
+  /** `thoughts` are the chunks from `think` for the same notes. Others are made when needed. */
+  constructor(parts: [Part, Part], thoughts: Thoughts = new Map()) {
     this.scores = [new Score(parts[0]), new Score(parts[1])]
+    this.chunks = thoughts
+  }
+
+  /** Run the network up to `end` seconds. */
+  think(end: number): Thoughts {
+    for (let i = -1; i <= Math.floor((end * RATE) / CHUNK); i++) this.chunk(i)
+    return this.chunks
   }
 
   private chunk(index: number) {
@@ -215,6 +226,13 @@ export class Mind {
       tips: roots.map((_, i) => new Vector3(v[6 + i * 3], v[7 + i * 3], v[8 + i * 3])),
     }
   }
+}
+
+/** Run the network for all notes. This takes a second or more, thus the worker does it. */
+export function think(notes: PlayedNote[]): Thoughts {
+  const { events } = prepare(notes)
+  const mind = new Mind([new Part(events, 'left'), new Part(events, 'right')])
+  return mind.think(events.reduce((end, n) => Math.max(end, n.release), 0) + 3)
 }
 
 /** The pads of a pose for a wrist at `origin` with the rotation `q`. */

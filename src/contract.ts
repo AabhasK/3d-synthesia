@@ -1,4 +1,5 @@
 import type { PlayedNote } from '@openpiano/score'
+import type { Thoughts } from './stage/motion/mind'
 
 /** The menu entries, in the order that the menus show them. The first field is stored; the second is shown. */
 export const clothes = [
@@ -53,8 +54,11 @@ export const defaultLook: Look = {
 
 /** The 3D picture. The player owns the clock and calls `frame` once per animation frame. */
 export interface Stage {
-  /** Replace the score. Notes must already have fingers. An empty list shows the piano at rest. */
-  setNotes(notes: PlayedNote[]): void
+  /**
+   * Replace the score. Notes must already have fingers. An empty list shows the piano at rest.
+   * `thoughts` is the hand movement that the worker prepared for these notes.
+   */
+  setNotes(notes: PlayedNote[], thoughts?: Thoughts): void
   /** Change any part of the look. The stage animates the change itself. */
   setLook(look: Partial<Look>): void
   /** Set the drawing size in CSS pixels, and the pixel ratio. */
