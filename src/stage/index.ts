@@ -1,4 +1,11 @@
-import { Scene, WebGLRenderer, PCFShadowMap, NoToneMapping, LinearSRGBColorSpace } from 'three'
+import {
+  LinearSRGBColorSpace,
+  NoToneMapping,
+  type Object3D,
+  PCFShadowMap,
+  Scene,
+  WebGLRenderer,
+} from 'three'
 import type { Thoughts } from './motion/mind'
 import { Action, clonePoseSnapshot, createPoseSnapshot, Performer, prepare } from './motion'
 import type { PoseSnapshot } from './motion'
@@ -26,6 +33,8 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
     stencil: false,
     powerPreference: 'high-performance',
   })
+  // Reading the shader log makes the page wait for the compiler.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   // The post pass does the tone mapping and the output colour space.
@@ -38,7 +47,7 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
   const notes = createNotes()
   // The skin maps load alongside the hand mesh. Maps that arrive before the hands are kept and
   // given to the hands when they are made. Until then the hands have the procedural skin.
-  void loadSkinMaps(Math.min(8, renderer.capabilities.getMaxAnisotropy()))
+  const maps = loadSkinMaps(Math.min(8, renderer.capabilities.getMaxAnisotropy()))
   const hands = await createHands()
   const post = createPost(renderer)
   const scene = new Scene()
@@ -58,8 +67,12 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
     if (next.clothes) hands.setClothes(next.clothes)
   }
   setLook({ ...defaultLook, ...look }, 0)
+  // Draw everything once while the library is open, also what is out of view. This compiles all
+  // shaders, so the first piece starts without a pause. The skin needs its textures for that.
+  let warm = false
+  let shown = 0
 
-  return {
+  const stage: Stage = {
     setNotes(list: PlayedNote[], thoughts?: Thoughts) {
       const { keysDown, events } = prepare(list)
       blend = drawn ? { from: clonePoseSnapshot(pose), left: HAND_BLEND } : undefined
@@ -77,6 +90,7 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
       post.size(width, height, pixelRatio)
     },
     frame(t, playing) {
+      shown = t
       const now = performance.now()
       const dt = Math.min(0.1, (now - last) / 1000)
       last = now
@@ -97,11 +111,25 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
       notes.update(t, dt, playing, rig.noteTilt, rig.camera)
       piano.update(action.at(t), notes.glow)
       hands.update(performer, t)
+      const culled: Object3D[] = []
+      if (warm) {
+        warm = false
+        scene.traverse((part) => {
+          if (part.frustumCulled) culled.push(part)
+          part.frustumCulled = false
+        })
+      }
       post.render(scene, rig.camera, now / 1000)
+      for (const part of culled) part.frustumCulled = true
     },
     dispose() {
       for (const part of [piano, lights, notes, hands, post]) part.dispose()
       renderer.dispose()
     },
   }
+  void maps.then(() => {
+    warm = true
+    stage.frame(shown, false)
+  })
+  return stage
 }
