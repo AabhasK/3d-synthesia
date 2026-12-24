@@ -237,6 +237,21 @@ function steer(part: Part, mind: Mind, t: number): Guide & Pick<Wrist, 'recent'>
   }
   origin.addScaledVector(shift, 1 / total)
   origin.y = Math.max(30, origin.y)
+  // A little finger that holds a far key does not stretch alone: the hand turns and moves
+  // towards it. A short note before a leap leaves no time for that.
+  let stretch = 0
+  for (const n of recent) {
+    if (n.finger !== 5) continue
+    const dt = Math.max(n.down - t, t - n.leave, 0)
+    const knuckle = digits[4].joints[0].clone().applyQuaternion(q).add(origin)
+    const angle = Math.atan2(n.x * part.side - knuckle.x, Math.max(20, knuckle.z - n.touchZ))
+    const held = 0.45 + 0.55 * ease((n.leave - n.down - 0.1) / 0.25)
+    stretch = Math.max(stretch, (angle + wrist.yaw - 0.42) * smoother(1 - dt / 0.26) * held)
+  }
+  stretch = Math.min(0.7, stretch)
+  wrist.yaw -= 0.4 * stretch
+  origin.x += 26 * stretch
+  q.setFromEuler(new Euler(wrist.pitch, wrist.yaw, wrist.roll, 'YXZ'))
   const anchors = []
   for (const n of recent) {
     const dt = Math.max(n.down - t, t - n.leave, 0)
@@ -353,6 +368,51 @@ class Path {
   }
 }
 
+const PINKY_LEAN = 0.36
+const RING_LEAN = 0.15
+/** The widest angle that a free little finger opens from the ring finger, in radians. */
+const PINKY_SPREAD = 0.56
+/** How far each finger follows a neighbour: follower, leader, share. */
+const TENDONS = [
+  [4, 3, 0.5],
+  [3, 4, 0.35],
+  [3, 2, 0.3],
+  [2, 3, 0.25],
+] as const
+
+/**
+ * The outer fingers share tendons, so a free one goes along with its neighbour. Without this
+ * the little finger stays still in the air while the ring finger plays.
+ */
+function couple(tips: Tip[], rest: Vector3[]) {
+  const moved = tips.map((tip, i) => tip.pos.clone().sub(rest[i]).clampLength(0, 22))
+  for (const [i, j, share] of TENDONS) {
+    const tip = tips[i]
+    if (tip.touch) continue
+    const free = (1 - tip.pin) * share
+    tip.pos.x += moved[j].x * free * 0.6
+    tip.pos.y += moved[j].y * free
+    tip.pos.z += moved[j].z * free
+  }
+}
+
+/** Close a free little finger that stands too far out from the ring finger. */
+function gather(tips: Tip[], origin: Vector3, roots: Vector3[]) {
+  const tip = tips[4]
+  if (tip.touch) return
+  const angle = (i: number) => {
+    const p = tips[i].pos
+    return Math.atan2(p.x - origin.x - roots[i].x, Math.max(12, origin.z + roots[i].z - p.z))
+  }
+  const over = angle(4) - angle(3) - PINKY_SPREAD
+  if (over <= 0) return
+  const turn = -over * (1 - tip.pin)
+  const x = tip.pos.x - origin.x - roots[4].x,
+    z = tip.pos.z - origin.z - roots[4].z
+  tip.pos.x += x * (Math.cos(turn) - 1) - z * Math.sin(turn)
+  tip.pos.z += x * Math.sin(turn) + z * (Math.cos(turn) - 1)
+}
+
 // Guide the free fingers around a held one. Tip separation alone misses a
 // collision with the middle joint when the wrist shifts across the keys.
 function trace(i: number, tip: Tip, points: Vector3[], q: Quaternion) {
@@ -382,6 +442,12 @@ function trace(i: number, tip: Tip, points: Vector3[], q: Quaternion) {
     } else {
       const lat = limit(traceDir.dot(traceRightAxis) * 0.18, -0.08, 0.08)
       traceUp.set(lat, 1, -1.35).applyQuaternion(q)
+      traceUp.addScaledVector(traceDir, -traceUp.dot(traceDir)).normalize()
+    }
+    // Curled fingers converge towards the middle of the palm. Lean the plane of the outer two
+    // outwards, so the middle joint stands out a little and the tip comes back in.
+    if (i > 2) {
+      traceUp.addScaledVector(traceRightAxis, i === 4 ? PINKY_LEAN : RING_LEAN)
       traceUp.addScaledVector(traceDir, -traceUp.dot(traceDir)).normalize()
     }
   }
@@ -741,6 +807,7 @@ function intentPair(
     const origin = wrist.position.clone()
     const pads = place(wrist.tips, origin, q)
     const tips = digits.map((_, i) => goal(t, part, i, wrist, pads[i]))
+    couple(tips, pads)
     const roots = digits.map((d) => d.joints[0].clone().applyQuaternion(q))
     const joints = digits.map((d) => d.joints.map(() => new Vector3()))
     const before = origin.clone()
@@ -754,6 +821,7 @@ function intentPair(
       const floor = mix(digits[i].radius + 3, 24, ease((-tip.pos.z - 43) / 12))
       tip.pos.y = Math.max(tip.pos.y, mix(tip.pos.y, floor, ease((1 - tip.pin) * 5)))
     }
+    gather(tips, origin, roots)
     enforceNonCrossing(tips, wrist.wide, 3)
     clampFreeReach(tips, origin, roots, wrist.wide)
     for (let i = 0; i < 5; i++) joints[i][0].copy(origin).add(roots[i])
