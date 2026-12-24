@@ -523,7 +523,7 @@ export function createNotes(): Notes {
 
         const c = hand[i] ? right[0] : left[0]
         if (bursts && time > lastT && time <= t) {
-          sparks.emit(KEY_X[k], c.r, c.g, c.b, Math.round(60 + 80 * vel), vel)
+          sparks.emit(KEY_X[k], c.r, c.g, c.b, Math.round(38 + 52 * vel), vel)
         }
         if (playing && age >= 0 && t < stop) {
           trickle[k] += dt * TRICKLE * (0.5 + vel)

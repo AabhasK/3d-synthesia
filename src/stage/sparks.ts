@@ -66,7 +66,7 @@ void main() {
   float curl = aMotion.w;
   float sway = 0.6 * sin(v * 0.045 + seed * 6.2831853 + age * curl)
     + 0.4 * sin(v * 0.11 - age * curl * 1.7 + seed * 17.0);
-  float u = position.x + aMotion.z * v * h + sway * (0.8 + 15.0 * h);
+  float u = position.x + aMotion.z * v * h + sway * (1.5 + 13.0 * h);
   float n = position.z + 1.2 * sin(v * 0.07 + seed * 9.0 + age * curl * 0.8) * (0.5 + 4.0 * h);
 
   vec3 dir = vec3(0.0, sin(uTilt), -cos(uTilt));
@@ -84,8 +84,8 @@ void main() {
   float fadeOut = 1.0 - smoothstep(fadeStart, 1.0, k);
   float flicker = 0.5 + 0.5 * sin(age * (14.0 + seed * 22.0) + seed * 40.0);
   float twinkle = 0.45 + 0.55 * flicker * flicker;
-  vec3 hot = mix(aTint, vec3(1.0, 0.42, 0.12), 0.6) * 2.0;
-  vec3 ember = vec3(1.0, 0.2, 0.035) * 1.35;
+  vec3 hot = mix(aTint, vec3(1.0, 0.36, 0.1), 0.65) * 2.0;
+  vec3 ember = vec3(1.0, 0.09, 0.025) * 1.45;
   vec3 col = mix(hot, ember, smoothstep(0.0, 0.35, k));
   // Keep the energy of a spark the same when a high pixel ratio makes it bigger.
   vColor = col * fadeIn * fadeOut * twinkle * (2.25 / max(size * size, 2.25));
@@ -160,29 +160,32 @@ export function createSparks(pool = 4000): Sparks {
     emit(x, r, g, b, count, energy) {
       const boost = 0.85 + 0.2 * energy
       const burst = count > 1
-      // Spread a burst over half a second and a key width, so it rises as a loose column and
+      // Spread a burst over almost a second and a key width, so it rises as a loose column and
       // not as one clump.
-      const spread = burst ? 0.5 : 0.016
+      const spread = burst ? 0.9 : 0.016
+      // One draught carries a whole burst, so it leans and curls as a wisp.
+      const draught = burst ? (Math.random() - 0.35) * 0.55 : 0.08
+      const phase = Math.random()
       const width = burst ? 12 : 9
       for (let c = 0; c < count; c++) {
         if (pending === 0) pendingStart = head
         const o = head * STRIDE
         const life = 1.2 + Math.random() * 1.6
         const launch = (25 + Math.random() * 70) * boost
-        // Reach is the launch distance plus the buoyant climb, spread evenly up to about 90 mm,
+        // Reach is the launch distance plus the buoyant climb, mostly low with a few embers up to about 170 mm,
         // so the column is filled from the lip up.
-        const reach = (20 + Math.random() * 70) * boost
+        const reach = (20 + 150 * Math.random() ** 1.6) * boost
         data[o] = x + (Math.random() - 0.5) * width
         data[o + 1] = Math.random() * 1.5
         data[o + 2] = 0.5 + Math.random() * 2
         data[o + 3] = clock + Math.random() * spread
         data[o + 4] = life
-        data[o + 5] = Math.random()
+        data[o + 5] = (phase + Math.random() * 0.3) % 1
         data[o + 6] = 0.9 + Math.random() * 0.4
         data[o + 7] = launch
         data[o + 8] = Math.max(4, reach - launch * TAU) / life
-        data[o + 9] = (Math.random() - 0.5) * 0.7
-        data[o + 10] = 1 + Math.random() * 2
+        data[o + 9] = draught + (Math.random() - 0.5) * 0.25
+        data[o + 10] = 1 + Math.random() * 1.2
         data[o + 11] = r
         data[o + 12] = g
         data[o + 13] = b
