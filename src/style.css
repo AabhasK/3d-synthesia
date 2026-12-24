@@ -124,6 +124,7 @@ div[role='menu'] {
   border-radius: 16px;
   backdrop-filter: blur(20px);
   box-shadow: 0 12px 50px #0008;
+  scrollbar-width: none;
 }
 dialog {
   width: min(640px, 92vw);
@@ -177,6 +178,8 @@ article small {
 }
 dialog form {
   float: right;
+  position: sticky;
+  top: 0;
   font-size: 24px;
 }
 a {
