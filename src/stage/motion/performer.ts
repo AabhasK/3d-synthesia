@@ -356,6 +356,8 @@ const pace = (u: number) => mix(u, ease(u), 0.6)
 
 /** The even speed of the hand in a leap, in millimetres per second. */
 const LEAP = 1100
+/** The shortest time in which a key goes down, in seconds. */
+const STRIKE = 0.02
 
 /**
  * Let go of a key early enough to reach the next one after a leap. The sound keeps its length,
@@ -363,20 +365,29 @@ const LEAP = 1100
  */
 function release(part: Part) {
   const { all } = part
+  const late = new Map<Strike, number>()
   for (let i = 0; i < all.length; i++) {
     const n = all[i]
     let j = i + 1
     while (j < all.length && all[j].down <= n.down + CHORD) j++
-    if (j === all.length) break
+    // Notes that sound well before the end of this one belong to the same position.
+    while (j < all.length && all[j].down < n.leave - 0.03) j++
+    if (j === all.length) continue
     const next = all[j].down
-    // A key that stays down below the next notes belongs to the same position.
-    if (n.leave > next + 0.03) continue
     let way = 0
+    const first = j
     for (; j < all.length && all[j].down <= next + CHORD; j++)
       way = Math.max(way, Math.abs(all[j].center - n.center))
     const time = Math.max(0, way - 35) / LEAP
-    n.leave = Math.min(n.leave, Math.max(Math.max(n.time + 0.005, n.down + (next - n.down) * 0.4), next - time))
+    const soonest = Math.max(n.time + 0.005, n.down + (next - n.down) * 0.4)
+    n.leave = Math.min(n.leave, Math.max(soonest, next - time))
+    // When that leaves too little time, the hand strikes the next key faster.
+    for (let k = first; k < j; k++) {
+      const land = Math.min(all[k].time - STRIKE, n.leave + time)
+      if (land > (late.get(all[k]) ?? all[k].down)) late.set(all[k], land)
+    }
   }
+  for (const [n, down] of late) n.down = down
 }
 
 /** A time in which a hand holds no key. It rises off the keys and comes down on the next ones. */
@@ -1392,6 +1403,58 @@ export class HandPose {
   }
 }
 
+/** The longest time in which the hand gives up the offset that a key gave it, in seconds. */
+const CARRY = 0.25
+
+/**
+ * A key in use holds the hand away from its smooth path. This class carries that offset through
+ * the time without a key. Otherwise the hand would jump back at the moment it lets go.
+ */
+class Carry {
+  private readonly offset: (t: number) => Vector3
+  /** The times from the first key to the last one that the hand holds without a break. */
+  private readonly holds: [number, number][] = []
+  private readonly edges = new Map<number, Vector3>()
+  constructor(part: Part, offset: (t: number) => Vector3) {
+    this.offset = offset
+    const notes = [...part.all].sort((a, b) => a.down - b.down)
+    for (const n of notes) {
+      const last = this.holds.at(-1)
+      if (last && n.down <= last[1]) last[1] = Math.max(last[1], n.leave)
+      else this.holds.push([n.down, n.leave])
+    }
+  }
+  private edge(t: number) {
+    let result = this.edges.get(t)
+    if (!result) {
+      if (this.edges.size >= 32) this.edges.delete(this.edges.keys().next().value!)
+      result = this.offset(t)
+      this.edges.set(t, result)
+    }
+    return result
+  }
+  at(t: number) {
+    let l = 0
+    let r = this.holds.length
+    while (l < r) {
+      const m = (l + r) >> 1
+      if (this.holds[m][0] > t) r = m
+      else l = m + 1
+    }
+    const last = this.holds[l - 1]
+    const next = this.holds[l]
+    if (last && t <= last[1]) return this.offset(t)
+    const gap = last && next ? next[0] - last[1] : Infinity
+    const time = Math.min(CARRY, gap)
+    const result = new Vector3()
+    if (last && t - last[1] < time)
+      result.addScaledVector(this.edge(last[1]), 1 - pace((t - last[1]) / time))
+    if (next && next[0] - t < time)
+      result.addScaledVector(this.edge(next[0]), 1 - pace((next[0] - t) / time))
+    return result
+  }
+}
+
 function withdraw(hand: Guide, rest: number) {
   if (rest <= 0) return
   const p = hand.position
@@ -1512,6 +1575,8 @@ export class Performer {
   readonly parts: [Part, Part]
   private readonly paths: Path[]
   private readonly gesture: Gesture
+  private readonly carries: Carry[]
+  private readonly probe = new HandPose()
   private readonly flights: Flight[][]
   private readonly touches: Touches[]
   private readonly sway = new Map<number, number>()
@@ -1536,6 +1601,16 @@ export class Performer {
       const { l, r } = this.guides(t)
       return intentPair(t, this.parts[0], l, this.parts[1], r)
     })
+    this.carries = this.parts.map(
+      (part, k) =>
+        new Carry(part, (t) => {
+          const { l, r } = this.guides(t)
+          const path = this.gesture.at(t)[k]
+          const origin = path.origin.clone()
+          this.probe.prepare(t, part, k ? r : l, path)
+          return this.probe.origin.clone().sub(origin)
+        }),
+    )
   }
   private guides(t: number) {
     const [a, b] = this.parts
@@ -1608,6 +1683,11 @@ export class Performer {
       weight += w
     }
     this.lean = body / weight + 5 * Math.sin(t * 1.43)
+    for (const [k, target] of path.entries()) {
+      const offset = this.carries[k].at(t)
+      target.origin.add(offset)
+      for (const pad of target.pads) pad.add(offset)
+    }
     this.left.prepare(t, a, l, path[0])
     this.right.prepare(t, b, r, path[1])
     avoidHands(
