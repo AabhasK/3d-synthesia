@@ -39,6 +39,11 @@ interface Tip {
 
 type Wrist = ReturnType<Part['phrase']>
 
+/** The time in which a finger lets go of a key that lies `far` millimetres from its place. */
+function letGo(far: number) {
+  return mix(STRETCH_TIME, FLEE, ease((far - 30) / 60))
+}
+
 /** `rest` is where the finger goes when it does not play. */
 function goal(t: number, part: Part, i: number, wrist: Guide, rest: Vector3): Tip {
   const notes = part.fingers[i]
@@ -79,7 +84,7 @@ function goal(t: number, part: Part, i: number, wrist: Guide, rest: Vector3): Ti
     // On a longer way the finger lets go of both keys and travels in its place in the hand.
     // A short gap leaves no time for that.
     const loose =
-      ease(away / STRETCH_TIME) *
+      ease(away / letGo(Math.abs(p.x - neutral.x))) *
       ease((a + b - 0.07) / 0.08) *
       ease((Math.abs(p.x - neutral.x) - 18) / 60)
     p.lerp(neutral, loose)
@@ -309,9 +314,9 @@ function steer(part: Part, mind: Mind, t: number): Guide & Pick<Wrist, 'recent'>
  * front edge and the fallboard, and a finger that points to the side stays in front of the
  * black keys, because its last joint would cross the adjacent one.
  */
-function settle(part: Part, mind: Mind) {
+function settle(part: Part, mind: Mind, notes: Iterable<Strike>) {
   const hand = part.side > 0 ? 1 : 0
-  for (const n of part.all) {
+  for (const n of notes) {
     const i = n.finger - 1
     let depth = 0,
       sideways = 0
@@ -334,15 +339,17 @@ function settle(part: Part, mind: Mind) {
 const CHORD = 0.012
 /** The time that the hand needs to stop over a key, in seconds. */
 const HURRY = 0.11
+/** How far from its place the hand may be at a contact in a fast group, in millimetres. */
+const LATE = 18
 /** A start and an end without a jolt, and an even speed between them. */
 const pace = (u: number) => mix(u, ease(u), 0.6)
 
 /** The even speed of the hand in a leap, in millimetres per second. */
-const LEAP = 1300
+const LEAP = 1100
 
 /**
  * Let go of a key early enough to reach the next one after a leap. The sound keeps its length,
- * and a key stays down for at least half the time to the next note.
+ * and each key still reaches the bottom.
  */
 function release(part: Part) {
   const { all } = part
@@ -358,7 +365,7 @@ function release(part: Part) {
     for (; j < all.length && all[j].down <= next + CHORD; j++)
       way = Math.max(way, Math.abs(all[j].center - n.center))
     const time = Math.max(0, way - 35) / LEAP
-    n.leave = Math.min(n.leave, Math.max((n.down + next) / 2, next - time))
+    n.leave = Math.min(n.leave, Math.max(Math.max(n.time + 0.005, n.down + (next - n.down) * 0.4), next - time))
   }
 }
 
@@ -431,7 +438,7 @@ class Path {
   private readonly mind: Mind
   /** The times at which a finger comes on a key or leaves it. */
   private readonly contacts: number[] = []
-  private readonly shifts = new Map<number, number>()
+  private readonly shifts = new Map<number, Vector3>()
   constructor(part: Part, mind: Mind) {
     this.part = part
     this.mind = mind
@@ -449,7 +456,7 @@ class Path {
     }
     return result
   }
-  /** The sideways way from the learned path to a place where the sounding keys are in range. */
+  /** The way from the learned path to a place where the sounding keys are in range. */
   private aside(k: number) {
     let result = this.shifts.get(k)
     if (result === undefined) {
@@ -469,23 +476,24 @@ class Path {
         digits.map((d) => d.joints[0].clone().applyQuaternion(q)),
         tips,
       )
-      result = origin.x - guide.position.x
+      result = origin.sub(guide.position)
       this.shifts.set(k, result)
     }
     return result
   }
   /** In a fast group the hand stays between the keys. It cannot stop over each of them. */
   private between(k: number) {
-    let sum = this.aside(k)
+    const own = this.aside(k)
+    const sum = own.clone()
     let total = 1
     for (let j = Math.max(0, k - 5); j < Math.min(this.contacts.length, k + 6); j++) {
       if (j === k) continue
       const weight = Math.exp(-(((this.contacts[j] - this.contacts[k]) / HURRY) ** 2))
       if (weight < 0.02) continue
-      sum += this.aside(j) * weight
+      sum.addScaledVector(this.aside(j), weight)
       total += weight
     }
-    return sum / total
+    return sum.divideScalar(total).sub(own).clampLength(0, LATE).add(own)
   }
   /** The path of the hand. It uses the whole time between two contacts to come over the next keys. */
   at(t: number): Guide {
@@ -494,11 +502,12 @@ class Path {
     const last = next < 0 ? this.contacts.length - 1 : next - 1
     if (last >= 0) {
       const from = this.between(last)
-      const to = next < 0 ? 0 : this.between(next)
+      const to = next < 0 ? zero : this.between(next)
       const span = next < 0 ? 1 : this.contacts[next] - this.contacts[last]
-      result.position.x += mix(from, to, pace(limit((t - this.contacts[last]) / span)))
+      result.position.add(from.lerp(to, pace(limit((t - this.contacts[last]) / span))))
     } else if (next === 0) {
-      result.position.x += this.between(0) * smoother(limit(1 - (this.contacts[0] - t)))
+      const near = smoother(limit(1 - (this.contacts[0] - t)))
+      result.position.addScaledVector(this.between(0), near)
     }
     return result
   }
@@ -532,6 +541,67 @@ class Path {
       p.tips.forEach((tip, f) => result.tips[f].addScaledVector(tip, weight))
     }
     return result
+  }
+}
+
+/** The time that `Touches` plans at once, in seconds. */
+const BLOCK = 2
+/** The deepest place on a white key, between the black ones. */
+const DEEPEST = 100
+
+/**
+ * Where each finger presses its key. This needs the learned pose at each note, which can still be
+ * on its way for later parts of the piece. Thus the notes are planned shortly before they sound.
+ */
+class Touches {
+  private readonly part: Part
+  private readonly mind: Mind
+  /** A copy that keeps the first plan, so the order of the blocks does not change the result. */
+  private readonly draft: Part
+  private readonly scout: Path
+  private readonly blocks = new Map<number, number[]>()
+  private readonly drafted = new Set<number>()
+  private readonly planned = new Set<number>()
+  private readonly done = new Set<number>()
+  constructor(part: Part, draft: Part, mind: Mind) {
+    this.part = part
+    this.draft = draft
+    this.mind = mind
+    this.scout = new Path(draft, mind)
+    part.all.forEach((n, i) => {
+      const last = Math.floor((Math.max(n.leave, n.release) + 0.5) / BLOCK)
+      for (let k = Math.floor(n.down / BLOCK); k <= last; k++) {
+        const list = this.blocks.get(k)
+        if (list) list.push(i)
+        else this.blocks.set(k, [i])
+      }
+    })
+  }
+  /** Plan the notes around `t`. */
+  at(t: number) {
+    for (let k = Math.floor((t - 1) / BLOCK); k <= Math.floor((t + 1) / BLOCK); k++) this.plan(k)
+  }
+  private plan(block: number) {
+    if (this.done.has(block)) return
+    this.done.add(block)
+    for (let k = block - 1; k <= block + 1; k++) {
+      const fresh = (this.blocks.get(k) ?? []).filter((i) => !this.drafted.has(i))
+      for (const i of fresh) this.drafted.add(i)
+      settle(this.draft, this.mind, fresh.map((i) => this.draft.all[i]))
+    }
+    for (const i of this.blocks.get(block) ?? []) {
+      if (this.planned.has(i)) continue
+      this.planned.add(i)
+      const n = this.part.all[i]
+      const { x, touchZ } = this.draft.all[i]
+      n.x = x
+      n.touchZ = touchZ
+      if (n.dark || n.finger === 1) continue
+      const guide = this.scout.at((n.down + Math.min(n.leave, n.down + 0.15)) / 2)
+      const root = digits[n.finger - 1].joints[0].clone().applyQuaternion(rotation(guide))
+      const depth = AHEAD - guide.position.z - root.z
+      if (depth > -touchZ + 4) this.part.place(n, Math.min(DEEPEST, depth))
+    }
   }
 }
 
@@ -581,6 +651,8 @@ const THUMB_OPEN = 0.8
 const CURL = [0.9, 0.78, 0.78, 0.78, 0.8]
 /** A finger reaches out of its natural range for a key only this close to the contact, in seconds. */
 const STRETCH_TIME = 0.07
+/** The same for a key that the hand has already left behind. */
+const FLEE = 0.025
 
 /**
  * Keep the fingers in the air within the range of their joints, and near their neighbours. In a
@@ -588,7 +660,11 @@ const STRETCH_TIME = 0.07
  * A finger that plays stays on its key, and the others go along with it.
  */
 function gather(tips: Tip[], origin: Vector3, roots: Vector3[]) {
-  const free = tips.map((tip) => (tip.touch ? 0 : smoother(limit((tip.away ?? 1) / STRETCH_TIME))))
+  const free = tips.map((tip, i) => {
+    if (tip.touch) return 0
+    const x = tip.pos.x - origin.x - roots[i].x
+    return smoother(limit((tip.away ?? 1) / letGo(Math.abs(x))))
+  })
   const axis = Math.atan2(roots[2].x, -roots[2].z)
   const angle = (i: number) => {
     const { pos } = tips[i]
@@ -757,6 +833,11 @@ function rotation(w: Pick<Guide, 'pitch' | 'yaw' | 'roll'>, out = new Quaternion
   return out.setFromEuler(rotEuler.set(w.pitch, w.yaw, w.roll, 'YXZ'))
 }
 
+/** How far a pad on a key lies ahead of its knuckle at least, in millimetres. */
+const AHEAD = 40
+/** The longest way that the hand goes back for this. */
+const BACK = 30
+
 /** Bring the hand over keys that lie to the side of the range of their fingers. */
 function sidle(origin: Vector3, roots: Vector3[], tips: Tip[]) {
   const axis = Math.atan2(roots[2].x, -roots[2].z)
@@ -778,6 +859,22 @@ function sidle(origin: Vector3, roots: Vector3[], tips: Tip[]) {
     if (Math.abs(move) < 0.1) break
     origin.x += move / Math.max(1, total)
   }
+  // A key behind the knuckle would fold its finger under the hand. Take the hand back.
+  let back = 0
+  for (let i = 1; i < 5; i++) {
+    const tip = tips[i]
+    if (tip.touch) back = Math.max(back, AHEAD - (origin.z + roots[i].z - tip.pos.z))
+  }
+  back = Math.min(BACK, back)
+  // It must not lose the other keys that it holds.
+  for (let i = 0; i < 5 && back > 0; i++) {
+    if (!tips[i].touch) continue
+    const x = tips[i].pos.x - origin.x - roots[i].x
+    const y = digits[i].radius - origin.y - roots[i].y
+    const room = (digits[i].reach * 0.88) ** 2 - x * x - y * y
+    back = Math.min(back, Math.sqrt(Math.max(0, room)) - (origin.z + roots[i].z - tips[i].pos.z))
+  }
+  if (back > 0) origin.z += back
 }
 
 function reach(origin: Vector3, roots: Vector3[], tips: Tip[]) {
@@ -1371,6 +1468,7 @@ export class Performer {
   private readonly paths: Path[]
   private readonly gesture: Gesture
   private readonly flights: Flight[][]
+  private readonly touches: Touches[]
   private readonly sway = new Map<number, number>()
   lean = 0
   /**
@@ -1380,10 +1478,12 @@ export class Performer {
   constructor(notes: Strike[], onKeys = false, thoughts?: Thoughts) {
     this.parts = [new Part(notes, 'left', onKeys), new Part(notes, 'right', onKeys)]
     const mind = new Mind(this.parts, thoughts)
-    for (const part of this.parts) {
-      settle(part, mind)
+    this.touches = this.parts.map((part, k) => {
+      const draft = new Part(notes.map((n) => ({ ...n })), k ? 'right' : 'left', onKeys)
       release(part)
-    }
+      release(draft)
+      return new Touches(part, draft, mind)
+    })
     this.paths = this.parts.map((p) => new Path(p, mind))
     this.flights = this.parts.map(flights)
     join(this.flights[0], this.flights[1])
@@ -1394,6 +1494,7 @@ export class Performer {
   }
   private guides(t: number) {
     const [a, b] = this.parts
+    for (const touches of this.touches) touches.at(t)
     const l = this.paths[0].at(t),
       r = this.paths[1].at(t)
     const toLap = [a.rest(t), b.rest(t)]
