@@ -153,6 +153,7 @@ function enforceNonCrossing(tips: Tip[], wide: number, passes: number) {
 const thumbHint = new Vector3(-0.89, 0.82, -0.31)
 const armAxis = new Vector3(0, 0, 1)
 const zero = new Vector3()
+const upAxis = new Vector3(0, 1, 0)
 const boneOffset = new Vector3()
 const traceDir = new Vector3()
 const traceUp = new Vector3()
@@ -341,6 +342,15 @@ const CHORD = 0.012
 const HURRY = 0.11
 /** How far from its place the hand may be at a contact in a fast group, in millimetres. */
 const LATE = 18
+/** The time around a note in which the hand is at its keys, in seconds. */
+const VISIT = 0.1
+/** The time over which a figure has its middle, in seconds. */
+const FIGURE = 0.3
+/** The largest turn of the hand in a figure, in radians, and the turn for each millimetre. */
+const TURN = 0.25
+const TURN_RATE = 0.0025
+/** The distance from the wrist to the point that keeps its place in a turn, in millimetres. */
+const PIVOT = 130
 /** A start and an end without a jolt, and an even speed between them. */
 const pace = (u: number) => mix(u, ease(u), 0.6)
 
@@ -540,7 +550,32 @@ class Path {
       result.wide += p.wide * weight
       p.tips.forEach((tip, f) => result.tips[f].addScaledVector(tip, weight))
     }
+    this.turn(result, t)
     return result
+  }
+  /** In a wide figure the hand turns to the outer keys and back, so the wrist has a shorter way. */
+  private turn(guide: Guide, t: number) {
+    const { all } = this.part
+    let near = 0
+    let far = 0
+    let nears = 1e-6
+    let fars = 1e-6
+    for (let i = after(all, t - 1); i < all.length && all[i].time < t + 1; i++) {
+      const away = (all[i].time - t) ** 2
+      const a = Math.exp(-away / (2 * VISIT ** 2))
+      const b = Math.exp(-away / (2 * FIGURE ** 2))
+      near += a * all[i].center
+      far += b * all[i].center
+      nears += a
+      fars += b
+    }
+    // Without a note close by there is nothing to turn to.
+    const way = (near / nears - far / fars) * limit(nears)
+    const angle = -TURN * Math.tanh((way * TURN_RATE) / TURN)
+    const old = guide.position.clone()
+    guide.yaw += angle
+    guide.position.x += PIVOT * Math.sin(angle)
+    for (const tip of guide.tips) tip.sub(old).applyAxisAngle(upAxis, angle).add(guide.position)
   }
 }
 
@@ -653,6 +688,8 @@ const CURL = [0.9, 0.78, 0.78, 0.78, 0.8]
 const STRETCH_TIME = 0.07
 /** The same for a key that the hand has already left behind. */
 const FLEE = 0.025
+/** How far a free pad stays ahead of its knuckle at least, for the length of the finger. */
+const FOLD = 0.45
 
 /**
  * Keep the fingers in the air within the range of their joints, and near their neighbours. In a
@@ -679,6 +716,14 @@ function gather(tips: Tip[], origin: Vector3, roots: Vector3[]) {
   }
   for (let i = 1; i < 5; i++) {
     if (!free[i]) continue
+    // A pad below its knuckle would fold the finger to the side.
+    const place = tips[i].pos
+    const ahead =
+      (place.x - origin.x - roots[i].x) * Math.sin(axis) -
+      (place.z - origin.z - roots[i].z) * Math.cos(axis)
+    const short = Math.max(0, digits[i].reach * FOLD - ahead) * free[i]
+    place.x += short * Math.sin(axis)
+    place.z -= short * Math.cos(axis)
     const now = angle(i) - axis
     const over = limit(now, OPENING[i][0], OPENING[i][1]) - now
     if (!over) continue
@@ -687,9 +732,9 @@ function gather(tips: Tip[], origin: Vector3, roots: Vector3[]) {
     const { pos } = tips[i]
     const x = pos.x - origin.x - roots[i].x,
       z = pos.z - origin.z - roots[i].z
-    const short = Math.min(1, (digits[i].reach * 0.8) / Math.hypot(x, z)) - 1
-    pos.x += x * short * free[i]
-    pos.z += z * short * free[i]
+    const cut = Math.min(1, (digits[i].reach * 0.8) / Math.hypot(x, z)) - 1
+    pos.x += x * cut * free[i]
+    pos.z += z * cut * free[i]
   }
   for (let i = 0; i < 5; i++) {
     if (!free[i]) continue
