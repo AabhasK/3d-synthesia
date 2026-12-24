@@ -26,6 +26,10 @@ const PRINTED = 14
 const REPEATED = 2
 /** Cost of leaving a regular scale or arpeggio pattern. */
 const RUN = 2.6
+/** Cost of leaving the change of fingers on a key that repeats fast. */
+const CHANGE = 9
+/** The longest time between fast repeated notes, in seconds. */
+const FAST = 0.26
 
 interface Path {
   pose: Pose
@@ -119,6 +123,43 @@ function usual(names: string[][], chosen: Pose[]): Map<string, string>[] {
   })
 }
 
+/**
+ * One finger cannot repeat a key fast for long. A pianist changes fingers towards the thumb:
+ * 3-2-1, 3-2-1, or 4-3-2-1 for groups of four. Returns 0 for all other notes.
+ */
+function changeFingers(parts: Part[]): number[] {
+  const fingers = parts.map(() => 0)
+  for (let start = 0; start < parts.length; ) {
+    let end = start + 1
+    const single = parts[start].notes.length === 1
+    while (
+      single &&
+      end < parts.length &&
+      parts[end].notes.length === 1 &&
+      parts[end].notes[0].pitch === parts[start].notes[0].pitch &&
+      parts[end].notes[0].time - parts[end - 1].notes[0].time <= FAST
+    )
+      end++
+    // A chord with the same key can take the first beat. It keeps its own fingers, but it counts.
+    const { pitch, time } = parts[start].notes[0]
+    const chord = parts[start - 1]?.notes
+    const first =
+      single &&
+      chord?.length > 1 &&
+      time - chord[0].time <= FAST &&
+      chord.some((note) => note.pitch === pitch)
+        ? start - 1
+        : start
+    const count = end - first
+    if (end - start >= 3) {
+      const group = count % 3 && count % 4 === 0 ? 4 : 3
+      for (let i = start; i < end; i++) fingers[i] = group - ((i - first) % group)
+    }
+    start = end
+  }
+  return fingers
+}
+
 function search(options: Pose[][]): Pose[] {
   let paths: Path[] = []
   for (const next of options) paths = next.flatMap((pose) => advance(paths, pose))
@@ -131,6 +172,7 @@ function search(options: Pose[][]): Pose[] {
 export function assign(hand: Hand, parts: Part[], other: Part[], printed?: Printed): PlayedNote[] {
   const limits = insideLimits(parts, other, hand)
   const preferred = runFingers(hand, parts)
+  const changes = changeFingers(parts)
   const names = phrases(parts)
 
   // An editor prints the numbers once. Use them again where the phrase comes back.
@@ -142,7 +184,7 @@ export function assign(hand: Hand, parts: Part[], other: Part[], printed?: Print
         if (name && !first.has(name) && marks[i].some(Boolean)) first.set(name, marks[i])
       })
       list.forEach((name, i) => {
-        const source = marks[i].some(Boolean) ? undefined : first.get(name)
+        const source = marks[i].some(Boolean) || changes[i] ? undefined : first.get(name)
         if (source) marks[i] = source
       })
     }
@@ -157,7 +199,9 @@ export function assign(hand: Hand, parts: Part[], other: Part[], printed?: Print
         const finger = marked.get(key.note.id)
         if (finger && finger !== key.finger) pose.score += PRINTED
       }
-      if (free && preferred[i] && pose.keys[0].finger !== preferred[i]) pose.score += RUN
+      if (free && changes[i]) {
+        if (pose.keys[0].finger !== changes[i]) pose.score += CHANGE
+      } else if (free && preferred[i] && pose.keys[0].finger !== preferred[i]) pose.score += RUN
     }
     return next
   })
@@ -166,6 +210,8 @@ export function assign(hand: Hand, parts: Part[], other: Part[], printed?: Print
   if (chosen.length === parts.length) {
     const best = usual(names, chosen)
     options.forEach((next, i) => {
+      // Inside a repeated note all phrases look the same, but the fingers must not be.
+      if (changes[i]) return
       for (const pose of next) {
         const grip = pose.keys.map((key) => key.finger).join('')
         names.forEach((list, kind) => {
