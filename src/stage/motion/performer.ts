@@ -209,6 +209,9 @@ type Guide = Pick<Wrist, 'position' | 'pitch' | 'yaw' | 'roll' | 'leap' | 'idle'
   tips: Vector3[]
 }
 
+/** A little finger plays long and nearly straight: the least share of its reach that it uses. */
+const PINKY_OPEN = 0.9
+
 /** The largest speed-free shift of the learned wrist towards the keys, as a share of the error. */
 const HOLD = 0.35
 
@@ -251,6 +254,7 @@ function steer(part: Part, mind: Mind, t: number): Guide & Pick<Wrist, 'recent'>
   stretch = Math.min(0.7, stretch)
   wrist.yaw -= 0.4 * stretch
   origin.x += 26 * stretch
+  origin.z += 30 * Math.max(0, stretch)
   q.setFromEuler(new Euler(wrist.pitch, wrist.yaw, wrist.roll, 'YXZ'))
   const anchors = []
   for (const n of recent) {
@@ -264,7 +268,7 @@ function steer(part: Part, mind: Mind, t: number): Guide & Pick<Wrist, 'recent'>
       n.touchZ,
     ).sub(root)
     const far = digits[i].reach * (i === 0 ? 0.95 : 0.939) + dt * (143 + 4250 * dt)
-    const near = digits[i].reach * (i === 0 ? 0.684 : 0.49) - dt * 180
+    const near = digits[i].reach * (i === 0 ? 0.684 : i === 4 ? PINKY_OPEN : 0.49) - dt * 180
     anchors.push({ point, far, near, weight: smoother(1 - dt / 0.26) })
   }
   const v = new Vector3()
@@ -368,8 +372,8 @@ class Path {
   }
 }
 
-const PINKY_LEAN = 0.36
-const RING_LEAN = 0.15
+const PINKY_LEAN = 0.17
+const RING_LEAN = 0.05
 /** The widest angle that a free little finger opens from the ring finger, in radians. */
 const PINKY_SPREAD = 0.56
 /** How far each finger follows a neighbour: follower, leader, share. */
@@ -406,7 +410,7 @@ function gather(tips: Tip[], origin: Vector3, roots: Vector3[]) {
   }
   const over = angle(4) - angle(3) - PINKY_SPREAD
   if (over <= 0) return
-  const turn = -over * (1 - tip.pin)
+  const turn = -over * (1 - tip.pin ** 5)
   const x = tip.pos.x - origin.x - roots[4].x,
     z = tip.pos.z - origin.z - roots[4].z
   tip.pos.x += x * (Math.cos(turn) - 1) - z * Math.sin(turn)
