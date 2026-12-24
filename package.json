@@ -15,8 +15,8 @@
     "build": "pnpm check && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit",
-    "test": "node --import tsx --test tests/library.test.mjs tests/motion.test.mjs tests/samples.test.mjs tests/musicxml.test.mjs tests/sheet.test.mjs tests/expression.test.mjs",
-    "test:browser": "node tests/player.mjs"
+    "test": "node --import tsx --test tests/library.test.mjs tests/motion.test.mjs tests/samples.test.mjs tests/musicxml.test.mjs tests/sheet.test.mjs tests/expression.test.mjs tests/play.test.mjs",
+    "test:browser": "node tests/player.mjs && node tests/play-page.mjs"
   },
   "dependencies": {
     "@openpiano/audio": "workspace:*",

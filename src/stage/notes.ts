@@ -391,6 +391,7 @@ export function createNotes(): Notes {
   let key = new Uint8Array(0)
   let hand = new Uint8Array(0)
   let lastT = Number.NaN
+  let rising = false
 
   const keyLevel = new Float32Array(KEYS)
   const keyStar = new Float32Array(KEYS)
@@ -446,7 +447,9 @@ export function createNotes(): Notes {
     object,
     glow,
 
-    setNotes(list: readonly PlayedNote[]) {
+    setNotes(list: readonly PlayedNote[], up = false) {
+      const same = rising && up
+      rising = up
       const sorted = list
         .filter((n) => n.pitch >= LOWEST && n.pitch < LOWEST + KEYS)
         .sort((a, b) => a.time - b.time)
@@ -472,6 +475,8 @@ export function createNotes(): Notes {
         key[i] = n.pitch - LOWEST
         hand[i] = n.hand === 'right' ? 1 : 0
       }
+      // Each key of a player gives a new list. The clock and the sparks go on.
+      if (same) return
       lastT = Number.NaN
       trickle.fill(0)
     },
@@ -496,8 +501,8 @@ export function createNotes(): Notes {
       const step = t - lastT
       // NaN after a new score, negative after a seek back, large after a seek forward.
       const bursts = playing && step >= 0 && step <= SEEK
-      const lo = t - BEHIND
-      const hi = t + AHEAD
+      const lo = t - (rising ? AHEAD : BEHIND)
+      const hi = rising ? t : t + AHEAD
       const rects = rect.array as Float32Array
       const infos = info.array as Float32Array
       let drawn = 0
@@ -535,8 +540,9 @@ export function createNotes(): Notes {
           }
         }
 
-        const v0 = (time - t) * FALL_SPEED
-        const v1 = v0 + Math.max(MIN_LENGTH, (stop - time) * FALL_SPEED - GAP)
+        const v0 = rising ? Math.max(0, t - stop) * FALL_SPEED : (time - t) * FALL_SPEED
+        const span = (rising ? Math.min(t, stop) - time : stop - time) * FALL_SPEED - GAP
+        const v1 = v0 + Math.max(MIN_LENGTH, span)
         if (v1 > 0 && drawn < MAX_NOTES) {
           const o = drawn * 4
           rects[o] = KEY_X[k]

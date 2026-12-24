@@ -8,6 +8,7 @@ import {
 } from 'three'
 import type { Thoughts } from './motion/mind'
 import { Action, clonePoseSnapshot, createPoseSnapshot, Performer, prepare } from './motion'
+import { LiveKeys, pick } from './live'
 import type { PoseSnapshot } from './motion'
 import type { PlayedNote } from '@openpiano/score'
 import { defaultLook } from '../contract'
@@ -24,6 +25,8 @@ import { loadSkinMaps } from './skin-maps'
 const LOOK_FADE = 1.2
 /** The time that the hands take to reach the first notes of a new score, in seconds. */
 const HAND_BLEND = 0.85
+/** The same for the hands that follow a player. They must arrive while the note still starts. */
+const FOLLOW_BLEND = 0.15
 
 export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage> => {
   const renderer = new WebGLRenderer({
@@ -56,7 +59,12 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
   let action = new Action(prepare([]).keysDown)
   let performer = new Performer([])
   const pose = createPoseSnapshot()
-  let blend: { from: PoseSnapshot; left: number } | undefined
+  let blend: { from: PoseSnapshot; left: number; whole: number } | undefined
+  /** Present while somebody plays. */
+  let live: LiveKeys | undefined
+  /** The score time at which the clock of the performer starts. */
+  let base = 0
+  const css = { width: 1, height: 1 }
   let drawn = false
   let last = performance.now()
 
@@ -75,7 +83,10 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
   const stage: Stage = {
     setNotes(list: PlayedNote[], thoughts?: Thoughts) {
       const { keysDown, events } = prepare(list)
-      blend = drawn ? { from: clonePoseSnapshot(pose), left: HAND_BLEND } : undefined
+      blend = drawn ? { from: clonePoseSnapshot(pose), left: HAND_BLEND, whole: HAND_BLEND } : undefined
+      live = undefined
+      base = 0
+      rig.frame()
       action = new Action(keysDown)
       performer = new Performer(events, drawn, thoughts)
       notes.setNotes(list)
@@ -83,7 +94,24 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
     setLook(next) {
       setLook(next, LOOK_FADE)
     },
+    play: {
+      show(list) {
+        live ??= new LiveKeys()
+        live.notes = list
+        notes.setNotes(list, true)
+      },
+      follow(list, start, thoughts) {
+        if (!live) return
+        blend = { from: clonePoseSnapshot(pose), left: FOLLOW_BLEND, whole: FOLLOW_BLEND }
+        base = start
+        performer = new Performer(prepare(list).events, true, thoughts, true)
+      },
+      frame: (frame) => rig.frame(frame),
+      keyAt: (x, y) => pick(rig.camera, (2 * x) / css.width - 1, 1 - (2 * y) / css.height),
+    },
     size(width, height, pixelRatio) {
+      css.width = width
+      css.height = height
       renderer.setPixelRatio(pixelRatio)
       renderer.setSize(width, height, false)
       rig.size(width, height)
@@ -95,11 +123,12 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
       const dt = Math.min(0.1, (now - last) / 1000)
       last = now
 
-      performer.at(t)
+      const handTime = t - base
+      performer.at(handTime)
       if (blend) {
         blend.left -= dt
         if (blend.left <= 0) blend = undefined
-        else performer.blendFrom(blend.from, 1 - blend.left / HAND_BLEND)
+        else performer.blendFrom(blend.from, 1 - blend.left / blend.whole)
       }
       performer.captureInto(pose)
       drawn = true
@@ -109,8 +138,8 @@ export const createStage: CreateStage = async (canvas, look = {}): Promise<Stage
       lights.update(dt)
       rig.update(dt, t, focusX)
       notes.update(t, dt, playing, rig.noteTilt, rig.camera)
-      piano.update(action.at(t), notes.glow)
-      hands.update(performer, t)
+      piano.update((live ?? action).at(t), notes.glow)
+      hands.update(performer, handTime)
       const culled: Object3D[] = []
       if (warm) {
         warm = false

@@ -8,6 +8,7 @@ import { Piano } from '@openpiano/audio'
 import { pieces, pieceUrl, pieceId, searchPieces, type Piece } from '@openpiano/score'
 import { createIcons, ArrowLeft, Play, Pause, Volume2 } from 'lucide'
 import { Shirt, Lamp, Droplet, Camera, Maximize } from './icons'
+import type { PlayPage } from './play'
 import { cameras, clothes, lightings, palettes, defaultLook, type Stage } from './contract'
 import type { WorkerRequest, WorkerResponse } from './fingering/read.worker'
 
@@ -65,6 +66,8 @@ function showCard(title: string, composer?: string) {
 }
 
 let stage: Stage | undefined
+/** Open while the visitor plays. */
+let own: PlayPage | undefined
 let generation = 0,
   timer = 0,
   idle = 0
@@ -91,6 +94,7 @@ function notify(text = '', delay = 0) {
 function resize() {
   sheet.size()
   stage?.size(innerWidth, innerHeight, Math.min(devicePixelRatio, 1.5) * scale)
+  own?.size()
   if (footer.hidden) stage?.frame(piano.time, false)
 }
 window.addEventListener('resize', resize)
@@ -182,6 +186,12 @@ get('#credits').onclick = () => {
   dialog.showModal()
 }
 function library() {
+  if (own) {
+    own.close()
+    own = undefined
+    document.body.classList.remove('own')
+    stage?.setNotes([])
+  }
   sheet.set()
   starting = preparing = false
   dismissCard()
@@ -194,7 +204,7 @@ function library() {
   }
   piano.pause()
   notify()
-  main.hidden = get('#credits').hidden = false
+  main.hidden = false
   footer.hidden = true
   wake()
   closeMenus()
@@ -202,7 +212,8 @@ function library() {
 }
 get('#back').onclick = () => {
   library()
-  search.focus({ preventScroll: true })
+  // On a phone this would open the keyboard over the list.
+  if (matchMedia('(pointer: fine)').matches) search.focus({ preventScroll: true })
 }
 type Reply<K extends string> = Extract<WorkerResponse, Record<K, unknown>>
 /** Read a file in the worker. `onScore` runs first, the promise resolves with the fingers. */
@@ -281,7 +292,7 @@ async function load(source: Piece | File) {
       // The title card stands where the message would be.
       clearTimeout(patience)
       notify()
-      main.hidden = get('#credits').hidden = true
+      main.hidden = true
       footer.hidden = false
       wake()
       if (document.body.matches(':focus-visible') || keyboard) get('#play').focus()
@@ -330,6 +341,39 @@ async function load(source: Piece | File) {
     }
   } finally {
     clearTimeout(patience)
+  }
+}
+get('#self').onclick = async () => {
+  library()
+  const id = generation
+  const patience = window.setTimeout(() => notify('Preparing the piano…'), 600)
+  try {
+    // Sound needs the click itself, so the page must open without a wait where it can.
+    const [{ openPlay }, error] = await Promise.all([import('./play'), ready])
+    if (id !== generation) return
+    if (!stage) throw Error(error || graphicsMessage)
+    current = undefined
+    document.title = 'Play yourself · Piano'
+    get('#track em').textContent = 'Play yourself'
+    get('#track div').textContent = ''
+    main.hidden = true
+    footer.hidden = false
+    document.body.classList.add('own')
+    stage.setNotes([])
+    own = openPlay(stage, canvas, get('#desk'), piano.volume, () =>
+      notify('Piano samples could not load. Check your connection and open this page again.', 6000),
+    )
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    sampleStart = performance.now()
+    frames = 0
+    wake()
+    clearTimeout(patience)
+    notify()
+  } catch (e) {
+    clearTimeout(patience)
+    if (id !== generation) return
+    library()
+    notify(e instanceof Error ? e.message : 'The piano could not open.', 5500)
   }
 }
 let keyboard = false
@@ -385,6 +429,7 @@ function toggle() {
 }
 get('#play').onclick = toggle
 canvas.onclick = () => {
+  if (own) return
   if (!document.body.classList.contains('idle')) toggle()
   wake()
 }
@@ -394,6 +439,7 @@ function updateRange(input: HTMLInputElement) {
 let savedVolume = 0.85
 volume.oninput = () => {
   piano.volume = volume.valueAsNumber
+  if (own) own.volume = piano.volume
   updateRange(volume)
   get('#mute').setAttribute('aria-pressed', String(!piano.volume))
 }
@@ -510,6 +556,12 @@ window.onkeydown = (e) => {
     else if (!footer.hidden) get('#back').click()
   }
   if (footer.hidden || e.target instanceof HTMLInputElement) return
+  if (own) {
+    // Space and Enter still work on the buttons at the top.
+    const pressing = e.target instanceof HTMLButtonElement && footer.contains(e.target)
+    if (!pressing || !['Space', 'Enter'].includes(e.code)) own.keydown(e)
+    return
+  }
   sheet.key(e)
   if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault()
@@ -517,6 +569,9 @@ window.onkeydown = (e) => {
   }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
     seek(Math.max(0, Math.min(+position.max, piano.time + (e.key === 'ArrowLeft' ? -5 : 5))))
+}
+window.onkeyup = (e) => {
+  own?.keyup(e)
 }
 function wake() {
   document.body.classList.remove('idle')
@@ -533,9 +588,11 @@ reduced.addEventListener('change', wake)
 let last = false
 function draw() {
   if (!footer.hidden) {
-    const t = piano.time
-    sheet.frame(t)
-    counter?.tick(piano.playing)
+    const t = own ? own.now : piano.time
+    if (!own) {
+      sheet.frame(t)
+      counter?.tick(piano.playing)
+    }
     // A new size clears the picture, so it must come before the drawing.
     const now = performance.now()
     pace[frames++] = now - sampleStart
@@ -550,7 +607,8 @@ function draw() {
         resize()
       }
     }
-    stage?.frame(t, piano.playing && !reduced.matches)
+    stage?.frame(t, (!!own || piano.playing) && !reduced.matches)
+    if (own) return void requestAnimationFrame(draw)
     position.value = String(t)
     updateRange(position)
     const elapsed = clock(Math.max(0, t - leadIn)) + ' / ' + clock(+position.max - leadIn)

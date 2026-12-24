@@ -1,0 +1,402 @@
+/* The controls of the player go to the top, so that the panel can be under the thumbs. */
+.own canvas {
+  touch-action: none;
+}
+.own footer {
+  top: 0;
+  bottom: auto;
+  background: linear-gradient(#000a, transparent);
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 14px
+    max(10px, env(safe-area-inset-left));
+}
+.own :is(#position, #play, #sheet-toggle, #track div) {
+  display: none;
+}
+.own footer nav {
+  flex-wrap: nowrap;
+  height: 44px;
+}
+.own #track {
+  order: 0;
+  width: auto;
+  margin: 0 0 0 10px;
+}
+.own footer div[role='menu'] {
+  top: 50px;
+  bottom: auto;
+}
+
+#desk {
+  --gap: 6px;
+  position: fixed;
+  inset: auto 0 0;
+  display: grid;
+  justify-content: center;
+  gap: var(--gap);
+  padding: 44px max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: linear-gradient(transparent, #030408c9 34%, #030408e6);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  pointer-events: none;
+}
+#desk > * {
+  pointer-events: auto;
+}
+#desk button {
+  min-width: 0;
+  min-height: 0;
+}
+#desk .hint {
+  margin: 0;
+  min-height: 24px;
+  text-align: center;
+  font: italic 18px/24px var(--book);
+  color: #dfe0ea;
+  text-shadow: 0 1px 10px #000;
+  pointer-events: none;
+}
+#desk .tabs {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+#desk .tabs button {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  color: #a4a5b0;
+}
+#desk .tabs [aria-pressed='true'] {
+  background: #ffffff17;
+  color: #fff;
+}
+#desk h3 {
+  margin: 0;
+  font:
+    600 10px/1.25 'Segoe UI',
+    sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8b8c98;
+}
+#desk .row {
+  display: grid;
+  grid-template-columns: 74px repeat(10, 62px);
+  gap: var(--gap);
+  align-items: center;
+}
+#desk .row > h3 {
+  text-align: right;
+  padding-right: 6px;
+}
+#desk .pad {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0 2px;
+  border: 1px solid #ffffff1c;
+  border-radius: 9px;
+  background: #0b0c14b8;
+  color: #d9dae4;
+  font: 15px/1 var(--book);
+  overflow: hidden;
+  touch-action: none;
+}
+#desk .pad kbd {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  font:
+    9px 'Segoe UI',
+    sans-serif;
+  color: #83848f;
+}
+#desk .pad span {
+  max-width: 100%;
+  white-space: nowrap;
+}
+#desk .pad:hover {
+  border-color: #ffffff4a;
+}
+#desk .pad.down {
+  background: #b9743c;
+  border-color: #ffd3a0;
+  color: #fff;
+  box-shadow: 0 0 18px #ff9d5266;
+}
+#desk .pad.down kbd {
+  color: #ffe6cb;
+}
+#desk .pad.sounding {
+  border-color: #a99be8;
+  background: #4a3f8066;
+}
+#desk .tonic span {
+  border-bottom: 1px solid #d99a63;
+  padding-bottom: 2px;
+}
+#desk .patterns .pad {
+  height: 34px;
+  font:
+    12px/1 'Segoe UI',
+    sans-serif;
+  place-items: end center;
+  padding-bottom: 4px;
+}
+#desk .pad[aria-pressed='true'] {
+  border-color: #a99be8;
+  background: #4a3f8052;
+  color: #fff;
+}
+#desk .chords .pad {
+  place-items: end center;
+  padding-bottom: 7px;
+  font-size: 14px;
+}
+#desk .settings {
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+}
+#desk .settings > h3,
+#desk .extras > h3,
+#desk .letters > h3 {
+  display: none;
+}
+#desk .stepper {
+  display: grid;
+  grid-template-columns: 26px auto 26px;
+  align-items: center;
+  justify-items: center;
+}
+#desk .stepper h3 {
+  grid-column: 1 / -1;
+}
+#desk .stepper button {
+  width: 26px;
+  height: 28px;
+  font-size: 20px;
+  color: #a4a5b0;
+}
+#desk .stepper output {
+  position: static;
+  transform: none;
+  width: auto;
+  padding: 0;
+  background: none;
+  font: italic 16px/28px var(--book);
+  white-space: nowrap;
+}
+#desk .extras {
+  display: flex;
+  justify-content: center;
+}
+#desk .extras .pad {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  min-width: 128px;
+  padding: 0 12px;
+  font:
+    13px/1 'Segoe UI',
+    sans-serif;
+}
+#desk .extras kbd {
+  position: static;
+}
+
+/* The letters of the keyboard, black keys between white ones. */
+#desk .letters {
+  grid-template-columns: repeat(10, 46px);
+}
+#desk .letters.shifted {
+  transform: translateX(-26px);
+}
+#desk .letters.low {
+  margin-left: 26px;
+  margin-right: -26px;
+}
+#desk .letters .pad {
+  padding-top: 8px;
+}
+#desk .light {
+  background: #d6d7e014;
+}
+#desk .dark {
+  background: #000c;
+}
+
+@media (max-height: 760px) and (min-width: 761px) {
+  #desk {
+    --gap: 5px;
+  }
+  #desk .pad {
+    height: 36px;
+  }
+  #desk .extras .pad {
+    height: 30px;
+  }
+  #desk .chords .pad {
+    height: 40px;
+  }
+}
+
+/* Phones: no letters, and pads that fill the width. */
+@media (pointer: coarse) {
+  #desk kbd,
+  #desk .letters {
+    display: none;
+  }
+  #desk :is(.patterns, .chords) .pad {
+    place-items: center;
+    padding-bottom: 0;
+  }
+  /* A phone has its own volume buttons. */
+  .own footer :is(#mute, #volume) {
+    display: none;
+  }
+  .own footer #looks {
+    margin-left: auto;
+  }
+}
+@media (max-width: 760px) {
+  #desk {
+    --gap: 5px;
+    grid-template-columns: 100%;
+    justify-content: stretch;
+    padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  }
+  #desk .row {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 4px;
+  }
+  #desk .row > h3 {
+    display: none;
+  }
+  #desk .pad {
+    height: 48px;
+    font-size: 16px;
+  }
+  #desk .settings {
+    gap: 2px;
+    justify-content: space-between;
+  }
+  #desk .settings:has(> :only-of-type:last-child) {
+    justify-content: center;
+  }
+  #desk .stepper h3 {
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+  #desk .stepper {
+    grid-template-columns: 22px auto 22px;
+  }
+  #desk .stepper button {
+    width: 22px;
+    height: 34px;
+  }
+  #desk .stepper output {
+    font-size: 13px;
+  }
+  #desk .patterns {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    touch-action: pan-x;
+  }
+  #desk .patterns .pad {
+    flex: none;
+    height: 36px;
+    padding-inline: 13px;
+    touch-action: pan-x;
+  }
+  #desk .chords {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #desk .chords .pad {
+    height: 46px;
+  }
+  #desk .extras .pad {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 40px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+}
+/* A phone on its side: one line for the settings, and flat rows. */
+@media (max-height: 480px) {
+  #desk {
+    --gap: 3px;
+    padding-top: 6px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  #desk .chords {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+  #desk .chords .pad {
+    font-size: 14px;
+  }
+  /* The tabs share the top line with the controls, which must let touches through. */
+  .own #track {
+    visibility: hidden;
+  }
+  .own footer {
+    background: none;
+  }
+  .own :is(footer, nav) {
+    pointer-events: none;
+  }
+  .own nav > * {
+    pointer-events: auto;
+  }
+  .own nav > #track {
+    pointer-events: none;
+  }
+  #desk .hint {
+    position: absolute;
+    top: -18px;
+    inset-inline: 0;
+    font-size: 15px;
+  }
+  #desk .tabs {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1;
+  }
+  #desk .stepper {
+    grid-template-columns: auto 24px auto 24px;
+    column-gap: 2px;
+  }
+  #desk .stepper h3 {
+    grid-column: auto;
+  }
+  #desk .stepper button {
+    height: 26px;
+  }
+  #desk .stepper output {
+    line-height: 26px;
+  }
+  #desk .pad,
+  #desk .chords .pad {
+    height: 32px;
+  }
+  #desk .patterns .pad,
+  #desk .extras .pad {
+    height: 26px;
+  }
+}
+@media (forced-colors: active) {
+  #desk .pad:is(.down, .sounding, [aria-pressed='true']) {
+    outline: 2px solid;
+  }
+}

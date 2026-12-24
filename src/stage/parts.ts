@@ -1,7 +1,7 @@
 import type { Color, Object3D, PerspectiveCamera, WebGLRenderer, Scene } from 'three'
 import type { Performer } from './motion'
 import type { PlayedNote } from '@openpiano/score'
-import type { Camera, Clothes, Lighting, Palette } from '../contract'
+import type { Camera, Clothes, Lighting, Palette, PlayFrame } from '../contract'
 
 /*
  * Units are millimetres. x runs from the bass to the treble, y is up, and z points at the player.
@@ -42,13 +42,16 @@ export interface CameraRig {
   size(width: number, height: number): void
   /** `focusX` is the mean x of the two hands. `t` is score time, for the slow cuts. */
   update(dt: number, t: number, focusX: number): void
+  /** Make room for the panel of a player at the bottom. Without a frame, go back to normal. */
+  frame(frame?: PlayFrame): void
 }
 
 export interface Notes {
   readonly object: Object3D
   /** The glow of the sounding notes, updated by `update`. */
   readonly glow: KeyGlow
-  setNotes(notes: readonly PlayedNote[]): void
+  /** `rising` notes were played by hand: they start at the keys and move away from them. */
+  setNotes(notes: readonly PlayedNote[], rising?: boolean): void
   setPalette(palette: Palette, seconds: number): void
   /** `playing` false freezes the emission of sparks, and sparks in the air still settle. */
   update(t: number, dt: number, playing: boolean, tilt: number, camera: PerspectiveCamera): void

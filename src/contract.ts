@@ -65,7 +65,30 @@ export interface Stage {
   size(width: number, height: number, pixelRatio: number): void
   /** Draw score time `t` in seconds. `playing` is false while paused or seeking, so sparks can settle. */
   frame(t: number, playing: boolean): void
+  /** The parts of the stage for somebody who plays the keys. `setNotes` ends this mode. */
+  readonly play: PlayStage
   dispose(): void
+}
+
+export interface PlayFrame {
+  /** How far the picture moves up, as a share of its height. */
+  lift: number
+  /** Half the width of the keys in view, and their middle, in millimetres. Overhead only. */
+  half?: number
+  x?: number
+}
+
+export interface PlayStage {
+  /** The notes so far. A note that still sounds has an endless release. */
+  show(notes: readonly PlayedNote[]): void
+  /**
+   * Move the hands to these notes. Their times count from score time `base`, and `thoughts` is
+   * the matching result of `glance`.
+   */
+  follow(notes: PlayedNote[], base: number, thoughts: Thoughts): void
+  frame(frame: PlayFrame): void
+  /** The key under a point in CSS pixels. `depth` is 0 at the back and 1 at the front. */
+  keyAt(x: number, y: number): { pitch: number; depth: number } | undefined
 }
 
 export type CreateStage = (canvas: HTMLCanvasElement, look?: Partial<Look>) => Promise<Stage>

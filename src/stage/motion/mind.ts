@@ -181,6 +181,10 @@ export class Mind {
     }
   }
 
+  first(): Thoughts {
+    return new Map([[0, this.chunk(0)]])
+  }
+
   private chunk(index: number) {
     let result = this.chunks.get(index)
     if (result) return result
@@ -243,6 +247,15 @@ export function think(notes: PlayedNote[]): Generator<Thoughts> {
   const mind = new Mind([new Part(events, 'left'), new Part(events, 'right')])
   return mind.think(events.reduce((end, n) => Math.max(end, n.release), 0) + 3)
 }
+
+/** The first chunk alone, for some notes in the first seconds of a clock of their own. */
+export function glance(notes: PlayedNote[]): Thoughts {
+  const { events } = prepare(notes)
+  return new Mind([new Part(events, 'left'), new Part(events, 'right')]).first()
+}
+
+/** The seconds that `glance` covers. */
+export const GLANCE = CHUNK / RATE
 
 /** The pads of a pose for a wrist at `origin` with the rotation `q`. */
 export const place = (tips: Vector3[], origin: Vector3, q: Quaternion) =>

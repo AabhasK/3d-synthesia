@@ -3,6 +3,8 @@
 Pick a classical piece, or drop in a MIDI or MusicXML file, and watch two hands play it on a piano in your browser.
 Notes fall onto a full 88-key keyboard, and you can change the clothes, the lighting, the note colours and the camera.
 
+Or play yourself: click or touch the piano, or use the letters of your keyboard, and the hands follow you. "With help" gives you chords, a left hand that keeps playing them, and notes that always fit. "Like a piano" lays the keys out as on a real one.
+
 > Early development. The hands and the lighting still change often.
 
 ## Run it
@@ -29,6 +31,7 @@ If you cloned without submodules, run `git submodule update --init --depth 1`. T
 - `engine/` is [OpenPiano](https://github.com/qiao/openpiano), unmodified and pinned to a commit. It reads MIDI, moves the hands and plays the sound.
 - `src/fingering/` chooses the fingers with the cost model of the engine. It follows the numbers of printed scores where we have them, and plays a phrase with the same fingers each time.
 - `src/stage/` draws the picture with three.js: piano, falling notes, sparks, hands, clothes, lights and cameras.
+- `src/play/` is the page for playing yourself: chords and scales, the live sound, and a worker that plans the hands for each new note.
 - `src/contract.ts` is the interface between the picture and the rest of the app.
 - The rest of `src/` is the song list, the controls and the player.
 

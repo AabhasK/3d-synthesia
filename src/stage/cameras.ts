@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three'
-import type { Camera } from '../contract'
+import type { Camera, PlayFrame } from '../contract'
 import type { CameraRig } from './parts'
 
 type View = Exclude<Camera, 'cuts'>
@@ -53,6 +53,10 @@ export function createCameraRig(): CameraRig {
   let duration = 0
   let focus = 0
   let phase = 0.5
+  let room: PlayFrame | undefined
+  let lift = 0
+  let height = 1
+  let width = 1
   const from = newShot()
   const goal = newShot()
   const now = newShot()
@@ -63,9 +67,11 @@ export function createCameraRig(): CameraRig {
     out.roll = 0
     switch (view) {
       case 'overhead': {
-        const halfH = FULL_HALF / Math.max(aspect, PORTRAIT)
-        const room = Math.max(0, FULL_HALF - halfH * aspect)
-        const x = clamp(focus, -room, room)
+        const halfH = room?.half
+          ? Math.min(FULL_HALF, room.half) / aspect
+          : FULL_HALF / Math.max(aspect, PORTRAIT)
+        const side = Math.max(0, FULL_HALF - halfH * aspect)
+        const x = clamp(room?.x ?? focus, -side, side)
         const z = FRONT_NDC * halfH
         out.fov = OVERHEAD_FOV
         out.pos.set(x, halfH / Math.tan((OVERHEAD_FOV * DEG) / 2), z)
@@ -165,6 +171,11 @@ export function createCameraRig(): CameraRig {
       camera.aspect = aspect
       camera.updateProjectionMatrix()
     }
+    const down = Math.round(lift * height)
+    if (down !== (camera.view?.enabled ? camera.view.offsetY : 0)) {
+      if (down) camera.setViewOffset(width, height, 0, down, width, height)
+      else camera.clearViewOffset()
+    }
   }
 
   aim('overhead', now, 0)
@@ -180,8 +191,17 @@ export function createCameraRig(): CameraRig {
       pending = seconds
       restart = true
     },
-    size(width: number, height: number) {
-      aspect = width / Math.max(1, height)
+    frame(frame?: PlayFrame) {
+      if (!frame && !room) return
+      room = frame
+      begin(active, 0.7)
+    },
+    size(w: number, h: number) {
+      width = w
+      height = Math.max(1, h)
+      aspect = width / height
+      // The offset is in pixels of the old size.
+      camera.clearViewOffset()
       camera.aspect = aspect
       camera.updateProjectionMatrix()
     },
@@ -189,6 +209,8 @@ export function createCameraRig(): CameraRig {
       const step = Math.max(0, dt)
       const x = Number.isFinite(focusX) ? clamp(focusX, -KEYS_HALF, KEYS_HALF) : 0
       focus += (x - focus) * (1 - Math.exp(-step / FOLLOW))
+      lift += ((room?.lift ?? 0) - lift) * (1 - Math.exp(-step / 0.18))
+      if (Math.abs((room?.lift ?? 0) - lift) * height < 0.5) lift = room?.lift ?? 0
       const want = mode === 'cuts' ? cut(t) : mode
       if (restart || want !== active) begin(want, restart ? pending : CUT_EASE)
       restart = false

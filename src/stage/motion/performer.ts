@@ -1683,9 +1683,11 @@ export class Performer {
   /**
    * `onKeys` starts the hands at the first notes, for a new score while the hands play.
    * `thoughts` come from `think` for the same notes. Without them, this constructor is slow.
+   * `stay` keeps both hands over the keys, however long the next note takes.
    */
-  constructor(notes: Strike[], onKeys = false, thoughts?: Thoughts) {
+  constructor(notes: Strike[], onKeys = false, thoughts?: Thoughts, stay = false) {
     this.parts = [new Part(notes, 'left', onKeys), new Part(notes, 'right', onKeys)]
+    for (const part of this.parts) part.stay = stay
     const mind = new Mind(this.parts, thoughts)
     this.touches = this.parts.map((part, k) => {
       const draft = new Part(notes.map((n) => ({ ...n })), k ? 'right' : 'left', onKeys)

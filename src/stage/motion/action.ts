@@ -209,6 +209,8 @@ export class Part {
   readonly fingers: Strike[][]
   private readonly clusters: Cluster[]
   private readonly onKeys: boolean
+  /** A hand that waits for the player never goes to the lap. */
+  stay = false
   /** `onKeys` starts the hand at its first notes. Without it, the hand starts in the lap. */
   constructor(events: Strike[], hand: Hand, onKeys = false) {
     this.onKeys = onKeys
@@ -401,6 +403,7 @@ export class Part {
   }
 
   rest(t: number) {
+    if (this.stay) return 0
     const next = this.all[after(this.all, t)]
     // A hand that starts on the keys moves to the lap only before a long rest.
     let last = this.onKeys ? 0 : -Infinity
