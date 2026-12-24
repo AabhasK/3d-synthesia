@@ -9,6 +9,8 @@ export default defineConfig({
   root: import.meta.dirname,
   publicDir: resolve(engine, 'public'),
   server: { fs: { allow: [import.meta.dirname] } },
+  // Only Vercel serves the script that counts page views.
+  define: { 'import.meta.env.VITE_ANALYTICS': JSON.stringify(process.env.VERCEL ?? '') },
   optimizeDeps: { entries: ['index.html'] },
   build: { copyPublicDir: false, license: { fileName: 'third-party.md' } },
   plugins: [

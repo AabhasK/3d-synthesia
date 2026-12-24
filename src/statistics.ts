@@ -1,13 +1,19 @@
+import { inject } from '@vercel/analytics'
 import type { Look } from './contract'
+
+/** The visitor asks not to be counted. */
+const optedOut = () =>
+  navigator.doNotTrack === '1' ||
+  !!(navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl
+
+/** Vercel Web Analytics: page views without cookies, only on Vercel. */
+export function pageViews() {
+  if (import.meta.env.VITE_ANALYTICS === '1' && !optedOut()) inject({ mode: 'production' })
+}
 
 // Opt in only on hosts that run the aggregate counter.
 export function statistics() {
-  if (
-    import.meta.env.VITE_VISITS !== '1' ||
-    navigator.doNotTrack === '1' ||
-    (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl
-  )
-    return
+  if (import.meta.env.VITE_VISITS !== '1' || optedOut()) return
   let previous = -1
   try {
     const today = Math.floor(Date.now() / 86400000)

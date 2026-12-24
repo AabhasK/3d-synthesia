@@ -3,7 +3,7 @@ import { soundingNotes } from './expression'
 import { sheetControl } from './sheet/control'
 import { librarySheet } from './sheet/library'
 import credits from './credits.html?raw'
-import { statistics } from './statistics'
+import { pageViews, statistics } from './statistics'
 import { Piano } from '@openpiano/audio'
 import { pieces, pieceUrl, pieceId, searchPieces, type Piece } from '@openpiano/score'
 import { createIcons, ArrowLeft, Play, Pause, Volume2 } from 'lucide'
@@ -31,6 +31,7 @@ const graphicsMessage =
   'This piano needs WebGL 2. Enable hardware acceleration or try another browser.'
 const audioMessage = 'Sound is blocked. Allow audio for this page, then press Play.'
 const counter = statistics()
+pageViews()
 const look = { ...defaultLook }
 const titleCard = document.createElement('div')
 titleCard.id = 'title-card'
@@ -178,6 +179,11 @@ window.ondrop = (e) => {
 }
 get('#credits').onclick = () => {
   get('article').innerHTML = credits
+  if (import.meta.env.VITE_ANALYTICS === '1')
+    get('article').insertAdjacentHTML(
+      'beforeend',
+      '<h2>Page views</h2><p>Vercel Web Analytics counts page views, with country, device and referring site. It uses no cookies. Global Privacy Control and Do Not Track disable it. Your own files stay on your device.</p>',
+    )
   if (import.meta.env.VITE_VISITS === '1')
     get('article').insertAdjacentHTML(
       'beforeend',
