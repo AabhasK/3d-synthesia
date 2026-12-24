@@ -3,18 +3,8 @@ import credits from './credits.html?raw'
 import { statistics } from './statistics'
 import { Piano } from '@openpiano/audio'
 import { pieces, pieceUrl, pieceId, searchPieces, type Piece } from '@openpiano/score'
-import {
-  createIcons,
-  ArrowLeft,
-  Play,
-  Pause,
-  Maximize,
-  Shirt,
-  Lamp,
-  Droplet,
-  Camera,
-  Volume2,
-} from 'lucide'
+import { createIcons, ArrowLeft, Play, Pause, Volume2 } from 'lucide'
+import { Shirt, Lamp, Droplet, Camera, Maximize } from './icons'
 import { cameras, clothes, lightings, palettes, defaultLook, type Stage } from './contract'
 import type { WorkerRequest, WorkerResponse } from './fingering/read.worker'
 
