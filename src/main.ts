@@ -1,5 +1,6 @@
 import './style.css'
 import { sheetControl } from './sheet/control'
+import { librarySheet } from './sheet/library'
 import credits from './credits.html?raw'
 import { statistics } from './statistics'
 import { Piano } from '@openpiano/audio'
@@ -271,6 +272,10 @@ async function load(source: Piece | File) {
     stage.frame(0, false)
     showCard(title, current?.composer)
     void startAudio()
+    if (piece)
+      void librarySheet(piece, leadIn)
+        .then((page) => page && id === generation && sheet.set(page))
+        .catch(() => {})
   } catch (e) {
     if (id === generation) {
       library()

@@ -1,0 +1,8 @@
+Sheet music
+
+The files in /scores/ are MusicXML editions of the library pieces. The works are in the public
+domain. Most of the files do not name an editor or a license. The .json files beside them give the
+time of each measure in the MIDI recording, and are part of this project.
+
+If you made one of these editions and want a credit, or want it removed, please open an issue:
+https://github.com/AabhasK/3d-synthesia/issues

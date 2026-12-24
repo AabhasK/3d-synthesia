@@ -21,3 +21,23 @@ test('cursor stays within a measure, with motion only at a system end', () => {
   assert.deepEqual(position(bar, 2, 2, 2, false), { top: 0, x: 0.75, preview: 0 })
   assert.deepEqual(position(bar, -1, 2, 1, false), { top: 1, x: 0.25, preview: 0 })
 })
+
+test('each library sheet has times that fit its pages and its recording', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const { musicXmlText, readXml } = await import('../src/score/xml.ts')
+  const read = (path) => readFile(new URL(path, import.meta.url))
+  const pieces = JSON.parse(await read('../src/sheet/library.json'))
+  assert.ok(pieces.length > 190)
+  for (const id of pieces) {
+    const root = readXml(await musicXmlText(Uint8Array.from(await read(`../public/scores/${id}.mxl`)).buffer))
+    const part = root.children.find((c) => c.name === 'part')
+    const count = part.children.filter((c) => c.name === 'measure').length
+    const times = JSON.parse(await read(`../public/scores/${id}.json`))
+    assert.equal(times.length % 3, 0, id)
+    for (let i = 0; i < times.length; i += 3) {
+      assert.ok(times[i] >= 0 && times[i] < count, id + ' measure')
+      assert.ok(times[i + 2] > times[i + 1], id + ' time')
+      if (i) assert.ok(times[i + 1] >= times[i - 1] - 0.011, id + ' order at ' + times[i + 1])
+    }
+  }
+})
