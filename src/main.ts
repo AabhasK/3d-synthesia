@@ -1,4 +1,5 @@
 import './style.css'
+import { soundingNotes } from './expression'
 import { sheetControl } from './sheet/control'
 import { librarySheet } from './sheet/library'
 import credits from './credits.html?raw'
@@ -242,17 +243,23 @@ async function load(source: Piece | File) {
     const title = source instanceof File ? source.name : source.title
     const piece = source instanceof File ? undefined : pieceId(source)
     let duration = 0
+    let preview!: Reply<'score'>['score']
+    let warm: Promise<void> = Promise.resolve()
     const { notes, thoughts } = await read(bytes, title, piece, ({ score, leadIn: silence, sheet: page }) => {
       if (id !== generation) return
       sheet.set(page)
       leadIn = silence
       duration = score.duration + releaseTailSeconds
-      piano.load({ ...score, duration }, true)
+      preview = { ...score, duration }
+      piano.load(preview, true)
       // Start the downloads now. `play` waits for them and reports a failure.
-      void piano.prepareWindow(0, 5).catch(() => {})
+      warm = piano.prepareWindow(0, 5).catch(() => {})
     })
-    const error = await ready
+    // Let the preview finish warming before load replaces its bank. Decoded
+    // samples carry over, and the final score and hand plan share attacks.
+    const [error] = await Promise.all([ready, warm])
     if (id !== generation) return
+    piano.load({ ...preview, notes: soundingNotes(preview.notes, notes) }, true)
     if (!stage) throw Error(error || 'The piano needs WebGL 2.')
     stage.setNotes(notes, thoughts)
     position.max = String(duration)

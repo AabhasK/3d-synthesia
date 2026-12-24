@@ -1,5 +1,6 @@
 import { parseMidi } from '@openpiano/score'
 import type { MidiScore, PlayedNote } from '@openpiano/score'
+import { express } from '../expression'
 import { planPerformance } from './index'
 import { printedFingers } from './printed'
 import { performScore, type Bar } from '../score/musicxml'
@@ -69,10 +70,11 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
       printed?.fingers ?? printedFingers(data.piece),
     )
     if (!plan.notes.length) throw new Error('No piano notes fit on the keyboard.')
-    const notes = delay(plan.notes, leadIn).map((note) => ({
+    const planned = delay(plan.notes, leadIn).map((note) => ({
       ...note,
       release: note.release + leadIn,
     }))
+    const notes = express(planned, delay(score.pedals, leadIn))
     const thoughts = think(notes)
     const buffers = [...thoughts.values()].flat(2).map((row) => row.buffer)
     post({ notes, thoughts }, buffers)
