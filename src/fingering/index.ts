@@ -30,6 +30,8 @@ const RUN = 2.6
 const CHANGE = 9
 /** The longest time between fast repeated notes, in seconds. */
 const FAST = 0.26
+/** The longest time between two notes of a rolled chord, in seconds. */
+const ROLL = 0.06
 /** Cost of moving one finger to another key with no time to do so. */
 const HOP = 8
 
@@ -164,6 +166,8 @@ function changeFingers(parts: Part[]): number[] {
     if (end - start >= 3) {
       const group = count % 3 && count % 4 === 0 ? 4 : 3
       for (let i = start; i < end; i++) fingers[i] = group - ((i - first) % group)
+      // The last note of a rolled chord belongs to the hand position of the chord.
+      if (first === start && chord && time - chord[0].time < ROLL) fingers[start] = 0
     }
     start = end
   }

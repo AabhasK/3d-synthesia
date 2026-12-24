@@ -24,7 +24,8 @@
     "@openpiano/motion": "workspace:*",
     "@openpiano/score": "workspace:*",
     "lucide": "catalog:",
-    "three": "catalog:"
+    "three": "catalog:",
+    "verovio": "5.6.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
