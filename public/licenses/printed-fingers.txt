@@ -25,3 +25,9 @@ McAuley, ICASSP 2025, CC BY 4.0) and https://github.com/PLAZMAMA/pdmx-piano
   Mozart, Sonata K. 331: https://musescore.com/user/4834286/scores/5301966
   Mozart, Sonata K. 545: https://musescore.com/user/32173510/scores/5959617
   Schubert, Impromptu in A-flat major: https://musescore.com/ha_rub/scores/5641947
+
+Other editions
+
+src/fingering/edited.json holds finger numbers from MusicXML editions of the printed music, matched
+note by note to the MIDI files. The licenses of those editions are not known. The license above does
+not cover this file. The scores themselves are not in this project.

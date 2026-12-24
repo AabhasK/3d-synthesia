@@ -23,7 +23,20 @@ try {
     mimeType: 'audio/midi',
     buffer: Buffer.from('bad MIDI'),
   })
-  await page.getByText(/Cannot read this MIDI file/).waitFor()
+  await page.getByText(/Cannot read this file/).waitFor()
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'scale.musicxml',
+    mimeType: 'application/xml',
+    buffer: Buffer.from(
+      '<score-partwise><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>' +
+        [...'CDEFGAB']
+          .map((s) => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration></note>`)
+          .join('') +
+        '</measure></part></score-partwise>',
+    ),
+  })
+  await page.waitForFunction(() => document.querySelector('#position').valueAsNumber > 0.5)
+  await page.getByRole('button', { name: 'Back to song selection' }).click()
   const search = page.getByRole('searchbox')
   await search.fill('debussy clair')
   const piece = page.getByRole('button', { name: /Clair de lune/ }).first()

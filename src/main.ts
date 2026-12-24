@@ -198,7 +198,7 @@ function read(
     reading = true
     const fail = (text: string) => {
       if (reader === worker) reading = false
-      reject(Error('Cannot read this MIDI file.' + text))
+      reject(Error('Cannot read this file.' + text))
     }
     reader.onerror = () => {
       if (reader === worker) {
@@ -209,7 +209,7 @@ function read(
       fail('')
     }
     reader.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
-      if ('error' in data) fail(' Choose a valid .mid or .midi file with piano notes.')
+      if ('error' in data) fail(' Choose a MIDI or MusicXML file with piano notes.')
       else if ('score' in data) onScore(data)
       else {
         reading = false

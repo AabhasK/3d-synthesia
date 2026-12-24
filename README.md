@@ -1,6 +1,6 @@
 # 3d-synthesia
 
-Pick a classical piece, or drop in any MIDI file, and watch two hands play it on a piano in your browser.
+Pick a classical piece, or drop in a MIDI or MusicXML file, and watch two hands play it on a piano in your browser.
 Notes fall onto a full 88-key keyboard, and you can change the clothes, the lighting, the note colours and the camera.
 
 > Early development. The hands and the lighting still change often.
@@ -32,7 +32,7 @@ If you cloned without submodules, run `git submodule update --init --depth 1`. T
 - `src/contract.ts` is the interface between the picture and the rest of the app.
 - The rest of `src/` is the song list, the controls and the player.
 
-MIDI files that you open stay on your device.
+MIDI and MusicXML files that you open stay on your device. A MusicXML score plays with its own dynamics, articulation, tempo changes, repeats and finger numbers.
 
 ## Credits and license
 

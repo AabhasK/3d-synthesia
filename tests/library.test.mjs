@@ -41,7 +41,7 @@ test('Für Elise opens with 4-3-4-3-4, each time it comes back', async () => {
     const phrase = right.slice(i, i + theme.length)
     if (phrase.map((note) => note.pitch).join() !== theme.join()) return
     count++
-    assert.equal(phrase.map((note) => note.finger).join(''), '434341321')
+    assert.equal(phrase.map((note) => note.finger).join(''), '434341431')
   })
   assert.ok(count >= 8, count + ' themes')
 })
