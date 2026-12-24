@@ -1,4 +1,4 @@
-import type { Finger, Hand, Note, Pedal, PlayedNote } from '@openpiano/score'
+import type { Hand, Note, Pedal, PlayedNote } from '@openpiano/score'
 import { byTime, groupAttacks } from '../../engine/packages/fingering/src/attacks'
 import { distribute, type Part } from '../../engine/packages/fingering/src/hands'
 import { motion } from '../../engine/packages/fingering/src/motion'
@@ -14,6 +14,7 @@ import { prepareReleases } from '../../engine/packages/fingering/src/release'
 import { x as white } from '../../engine/packages/fingering/src/reach'
 import { rollChords } from '../../engine/packages/fingering/src/roll'
 import { runFingers } from '../../engine/packages/fingering/src/runs'
+import { stretch } from './open'
 
 // The search follows the OpenPiano engine, with two additions. Fingers printed in a score of the
 // same piece lead the search, and a phrase that comes back gets the same fingers each time.
@@ -36,21 +37,8 @@ const ROLL = 0.06
 /** Cost of moving one finger to another key with no time to do so. */
 const HOP = 8
 
-/** Cost of each white key that two long fingers must open past `OPEN`. More than `PRINTED`. */
+/** Cost of each white key that two long fingers must open past their comfort. More than `PRINTED`. */
 const STRETCH = 20
-/** Comfortable distance in white keys between two fingers, without the thumb: `OPEN[low][high]`. */
-const OPEN: Partial<Record<number, Partial<Record<number, number>>>> = {
-  2: { 3: 2.2, 4: 4.1, 5: 6.1 },
-  3: { 4: 2.1, 5: 4.1 },
-  4: { 5: 2.6 },
-}
-
-/** White keys past the comfortable distance of two fingers. The long fingers do not open far. */
-function stretch(a: Finger, b: Finger, distance: number) {
-  const open = OPEN[Math.min(a, b)]?.[Math.max(a, b)]
-  return open === undefined ? 0 : Math.max(0, Math.abs(distance) - open)
-}
-
 interface Path {
   pose: Pose
   cost: number

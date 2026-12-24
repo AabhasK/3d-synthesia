@@ -90,3 +90,45 @@ test('The finger is on the key that the player pressed', () => {
     }
   }
 })
+
+test('Octaves use the thumb, on black keys too, and the hand never opens too far', () => {
+  for (const hand of ['left', 'right']) {
+    let last
+    for (let pitch = 40; pitch < 90; pitch++) {
+      const grip = chooseFingers(hand, [pitch, pitch + 12], [], last)
+      last = grip.place
+      assert.ok(grip.fingers.includes(1), `${hand} ${pitch}: ${grip.fingers}`)
+      // With the index finger down, the hand changes to the thumb to reach the octave.
+      const key = hand === 'right' ? pitch + 12 : pitch - 12
+      const { held, fingers } = chooseFingers(hand, [key], [{ pitch, finger: 2 }])
+      assert.deepEqual([...held, ...fingers], [1, 5])
+    }
+  }
+})
+
+test('Fingers never cross, whatever the hand holds', () => {
+  for (const hand of ['left', 'right'])
+    for (let a = 50; a < 62; a++)
+      for (let b = a + 1; b < a + 13; b++)
+        for (let finger = 1; finger < 6; finger++) {
+          const grip = chooseFingers(hand, [b], [{ pitch: a, finger }])
+          const [low, high] = [grip.held[0], grip.fingers[0]]
+          assert.ok(hand === 'right' ? low < high : low > high, `${hand} ${a}/${low} ${b}/${high}`)
+        }
+})
+
+test('A key stays under its finger when more keys follow', () => {
+  const note = (id, pitch, finger, time, hand = 'right', release = 7.3) =>
+    ({ id, pitch, finger, time, release, duration: release - time, velocity: 0.5, track: 0, channel: 0, hand })
+  for (const grip of [[[60, 1], [72, 5]], [[63, 1], [75, 5]], [[60, 1], [74, 5]], [[64, 1], [78, 5]],
+    [[60, 1], [64, 2], [67, 3], [72, 5]]]) {
+    const { events } = prepare([note(9, 45, 3, 0.6, 'left', 0.8),
+      ...grip.map(([pitch, finger], i) => note(i, pitch, finger, 1.8 + i * 0.06))])
+    const hands = new Performer(events, true, glance(events), true)
+    hands.at(3)
+    for (const n of hands.parts[1].all) {
+      const miss = Math.abs(hands.right.pads[n.finger - 1].x - n.x)
+      assert.ok(miss < 5, `${grip.join(' ')}, finger ${n.finger}: ${miss.toFixed()} mm`)
+    }
+  }
+})

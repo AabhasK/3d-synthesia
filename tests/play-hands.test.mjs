@@ -118,3 +118,28 @@ test('The right hand can play the lowest note over every pattern', () => {
     player.release('a')
   }
 })
+
+test('Every key that is down keeps a finger of its own', () => {
+  let seed = 3
+  const random = (n) => (seed = (seed * 16807) % 2147483647) % n
+  for (let round = 0; round < 12; round++) {
+    const { player, wait, shown } = setup()
+    for (let i = 0; i < 25; i++) {
+      player.press('k' + (i % 6), [50 + random(40)], 0.5)
+      if (random(3)) wait(0.1 + random(4) / 10)
+      if (random(2)) player.release('k' + random(6))
+      // A finger that hands over its key takes a moment.
+      wait(0.03)
+      for (let k = 0; k < 3; k++) plan.worker.onmessage({ data: new Map() })
+      for (const hand of ['left', 'right']) {
+        const down = shown().filter((n) =>
+          n.hand === hand && n.fingered && Math.min(n.release, n.leaves) === Infinity)
+        assert.equal(new Set(down.map((n) => n.finger)).size, down.length)
+        for (const n of down) {
+          const planned = plan.notes.find((p) => p.id === n.id)
+          assert.ok(planned?.release > 6, `${hand} ${n.pitch}/${n.finger} was cut`)
+        }
+      }
+    }
+  }
+})

@@ -359,6 +359,8 @@ const pace = (u: number) => mix(u, ease(u), 0.6)
 const LEAP = 1100
 /** The longest way between two notes of one position of the hand, in millimetres. */
 const SAME = 60
+/** The same for a player who holds the keys. No pedal helps, so the hand opens as far as it can. */
+const HELD = 108
 /** The shortest time in which a key goes down, in seconds. */
 const STRIKE = 0.02
 
@@ -368,6 +370,10 @@ const STRIKE = 0.02
  */
 function release(part: Part) {
   const { all } = part
+  const same = (a: Strike, b: Strike) => {
+    const ordered = (b.x - a.x) * part.side * (b.finger - a.finger) > 0
+    return Math.abs(b.center - a.center) < (part.stay && ordered ? HELD : SAME)
+  }
   const late = new Map<Strike, number>()
   for (let i = 0; i < all.length; i++) {
     const n = all[i]
@@ -377,7 +383,7 @@ function release(part: Part) {
     while (
       j < all.length &&
       all[j].down < n.leave - 0.03 &&
-      Math.abs(all[j].center - n.center) < SAME
+      same(n, all[j])
     )
       j++
     if (j === all.length) continue
