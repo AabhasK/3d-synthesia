@@ -1,5 +1,9 @@
 # 3d-synthesia
 
+[![Two hands play Clair de lune on a piano while coloured notes fall onto the keys](docs/demo.webp)](https://3d-synthesia.vercel.app)
+
+**[Try it](https://3d-synthesia.vercel.app)** or [watch the demo with sound](docs/demo.mp4) (16 seconds).
+
 Pick a classical piece, or drop in a MIDI or MusicXML file, and watch two hands play it on a piano in your browser.
 Notes fall onto a full 88-key keyboard, and you can change the clothes, the lighting, the note colours and the camera.
 

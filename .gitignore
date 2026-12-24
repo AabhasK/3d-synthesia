@@ -9,6 +9,7 @@ reference/
 *.mp4
 *.webm
 *.mov
+!docs/demo.mp4
 
 # Counter database
 *.sqlite
