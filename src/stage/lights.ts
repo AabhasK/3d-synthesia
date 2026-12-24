@@ -102,7 +102,7 @@ const PRESETS: Record<Lighting, Preset> = {
   },
   // Dusty blue: red and green stay close, so the light never turns cyan.
   midnight: {
-    key: [0.44, 0.57, 1], keyPower: 1.45, keyFrom: [-400, 1700, -80], keyTo: [-110, 0, -60],
+    key: [0.5, 0.62, 1], keyPower: 1.75, keyFrom: [-400, 1700, -80], keyTo: [-110, 0, -60],
     angle: 0.6, penumbra: 0.6, pool: [4, -0.02, 0.4, 0.06], near: -0.27, shadow: [5, 0.75],
     fill: [0.1, 0.2, 0.6], fillPower: 0.12, fillFrom: [700, 700, 1200],
     rim: [0.5, 0.58, 1], rimPower: 0.3, rimFrom: [-300, 500, -1500],

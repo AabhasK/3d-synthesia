@@ -47,7 +47,7 @@ export interface Look {
 
 export const defaultLook: Look = {
   clothes: 'white-shirt',
-  lighting: 'concert',
+  lighting: 'midnight',
   palette: 'dusk',
   camera: 'overhead',
 }

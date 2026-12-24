@@ -31,8 +31,8 @@ const VEIL_SCATTER = 0.85
 const VEIL = 0.1
 /** The faint far tail of the veil is cut, so the black around the stage is not lifted. */
 const VEIL_FLOOR = 0.0008
-/** The share of a 1.5 px blur in the image, for the slightly soft fine detail of the target. */
-const SOFTEN = 0.35
+/** The share of a 1.5 px blur in the image, so fine detail such as the gaps of the keys does not shimmer. */
+const SOFTEN = 0.08
 /** Bloom input is clamped to this, so one hot or broken pixel cannot light a whole region. */
 const BLOOM_MAX = 20
 /**
