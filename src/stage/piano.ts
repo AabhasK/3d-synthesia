@@ -87,6 +87,12 @@ interface KeyInfo {
   above: number
 }
 
+/** The shift of the white key edge at a seam, in mm. Hand-fitted keys never leave equal gaps. */
+function fit(seam: number) {
+  const wave = Math.sin(seam * 12.9898) * 43758.5453
+  return (wave - Math.floor(wave) - 0.5) * 0.36
+}
+
 /** The rule of `art/instrument/keyboard.py`, which also wrote `keys.json`. */
 function layout(): KeyInfo[] {
   const keys: KeyInfo[] = []
@@ -100,8 +106,8 @@ function layout(): KeyInfo[] {
       const r = x + BLACK_WIDTH / 2
       keys.push({ black: true, x, l, r, a: l, b: r, below: -1, above: -1 })
     } else {
-      const l = seam + GAP / 2
-      const r = seam + STEP - GAP / 2
+      const l = seam + GAP / 2 + fit(white)
+      const r = seam + STEP - GAP / 2 - fit(white + 0.5)
       keys.push({ black: false, x: seam + STEP / 2, l, r, a: l, b: r, below: -1, above: -1 })
       white++
     }

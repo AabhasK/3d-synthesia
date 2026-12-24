@@ -175,7 +175,7 @@ float skinHeight = (.045 * (skinPore - .5) * skinPoreFade + .06 * (skinFleck - .
   + .12 * skinMottle - .09 * skinCrease) * (1. - .9 * skinNail);
 skinHeight -= .1 * skinCuticle;
 #endif
-skinHeight += .5 * skinTendons(vRest) * skinBack + .38 * skinVein;
+skinHeight += .5 * skinTendons(vRest) * skinBack + .24 * skinVein;
 normal = detailRelief(-vViewPosition, normal, skinHeight);
 `
 
