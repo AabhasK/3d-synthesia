@@ -13,7 +13,7 @@ export const imagined: readonly Piece[] = [
     path: 'imagined/moonlight-4.musicxml',
     composer: 'AI, after Beethoven',
     title: 'Moonlight Sonata: an imagined fourth movement',
-    seconds: 249,
+    seconds: 183,
     ...ours,
   },
   {

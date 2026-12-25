@@ -17,7 +17,7 @@ const get = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!
 const main = get('main'),
   footer = get('footer'),
-  list = get('section')
+  section = get('section')
 const search = get<HTMLInputElement>('input[type=search]')
 const file = get<HTMLInputElement>('input[type=file]')
 const position = get<HTMLInputElement>('#position'),
@@ -114,7 +114,7 @@ const ready = import('./stage/index')
       return graphicsMessage
     return 'The piano could not load. Check your connection and reload the page.'
   })
-const featured = [141, 88, 29, 303, 41, 192, 103, 286, 15, 121, 80, 195, 231, 252]
+const featured = [141, 31, 88, 29, 303, 41, 192, 103, 286, 15, 121, 80, 195, 231, 252]
 // Let the final notes and hall reflections decay before advancing to another piece.
 const releaseTailSeconds = 4
 /** The time that a note takes from the top of the screen to the keys. */
@@ -122,7 +122,7 @@ const fallSeconds = 3.4
 function clock(t: number) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 }
-function group(title: string, items: Piece[], intro = false) {
+function group(title: string, items: readonly Piece[], intro = false, list = section) {
   if (title) {
     const heading = document.createElement('h2')
     heading.textContent = title
@@ -137,21 +137,8 @@ function group(title: string, items: Piece[], intro = false) {
     list.append(button)
   }
 }
-/** New music by an AI, apart from the real works. */
-function madeByAi() {
-  const box = document.createElement('div'),
-    note = document.createElement('p')
-  box.className = 'imagined'
-  note.textContent = 'Where a famous work ends, an AI imagines what could come next.'
-  const before = list.childElementCount
-  group('Composed by AI', [...imagined], true)
-  box.append(...[...list.children].slice(before))
-  box.firstElementChild!.after(note)
-  list.append(box)
-}
 function render() {
-  list.replaceChildren()
-  if (!search.value.trim()) madeByAi()
+  section.replaceChildren()
   if (!search.value.trim())
     group(
       'To begin with',
@@ -159,17 +146,16 @@ function render() {
       true,
     )
   const matches = searchPieces(pieces, search.value)
-  const made = searchPieces(imagined, search.value)
-  if (search.value.trim()) group('', [...made, ...matches], true)
+  if (search.value.trim()) group('', matches, true)
   else
     for (const [name, items] of Object.entries(Object.groupBy(matches, (p) => p.composer)))
       group(name, items!)
-  if (!matches.length && !made.length) {
+  if (!matches.length) {
     const none = document.createElement('p')
     none.textContent = 'No piece has that name. You can open a file of your own.'
-    list.append(none)
+    section.append(none)
   }
-  main.scrollTop = list.scrollTop = 0
+  main.scrollTop = section.scrollTop = 0
 }
 search.oninput = render
 render()
@@ -191,6 +177,19 @@ window.ondrop = (e) => {
   aside.hidden = true
   const dropped = e.dataTransfer?.files[0]
   if (dropped) void load(dropped)
+}
+/** New music by an AI has its own window, apart from the real works. */
+get('#ai').onclick = () => {
+  const box = document.createElement('div'),
+    title = document.createElement('h1'),
+    note = document.createElement('p')
+  box.className = 'imagined'
+  title.textContent = 'Composed by AI'
+  note.textContent = 'Where a famous work ends, an AI imagines what could come next.'
+  box.append(title, note)
+  group('', imagined, true, box)
+  get('article').replaceChildren(box)
+  dialog.showModal()
 }
 get('#credits').onclick = () => {
   get('article').innerHTML = credits

@@ -30,7 +30,7 @@ by the RISM Digital Center and contributors, unmodified under
 
 The scores in `public/imagined/` are new music by Claude, an AI model of Anthropic. They are under the MIT license of this project.
 
-- `moonlight-4.musicxml` imagines a fourth movement of Beethoven's Moonlight Sonata. It is not a work by Beethoven. It quotes short ideas from the first and third movements, which are in the public domain.
+- `moonlight-4.musicxml` imagines a fourth movement of Beethoven's Moonlight Sonata. It is not a work by Beethoven. It starts from the last two chords of the third movement and quotes short ideas from the first and third movements, which are in the public domain.
 - `etude-25-13.musicxml` imagines a thirteenth étude for Chopin's Op. 25. It is not a work by Chopin.
 
 ## Sheet music
