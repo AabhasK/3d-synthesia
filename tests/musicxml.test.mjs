@@ -120,3 +120,18 @@ test('opens compressed scores and refuses damaged files', async () => {
   await assert.rejects(musicXmlText(archive.slice(0, 60)))
   assert.throws(() => play(start), /no piano notes/)
 })
+
+test('the music composed by AI plays, and its melody is louder than the notes below it', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const { imagined } = await import('../src/imagined.ts')
+  for (const piece of imagined) {
+    const text = await readFile(new URL('../public/' + piece.path, import.meta.url), 'utf8')
+    const score = performScore(readXml(text), piece.title)
+    assert.deepEqual(score.warnings, [])
+    assert.ok(Math.abs(score.duration - piece.seconds) < 2, String(score.duration))
+    // Bar 3: the melody holds G sharp 4 while triplets move below it.
+    const bar = score.notes.filter((n) => n.time >= score.bars[2].start && n.time < score.bars[2].end)
+    const melody = bar.find((n) => n.pitch === 68)
+    assert.ok(bar.filter((n) => n.track === 1 && n.pitch < 68).every((n) => n.velocity < melody.velocity))
+  }
+})

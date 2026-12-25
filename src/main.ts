@@ -2,6 +2,7 @@ import './style.css'
 import { soundingNotes } from './expression'
 import { sheetControl } from './sheet/control'
 import { librarySheet } from './sheet/library'
+import { imagined } from './imagined'
 import credits from './credits.html?raw'
 import { pageViews, statistics } from './statistics'
 import { Piano } from '@openpiano/audio'
@@ -136,8 +137,21 @@ function group(title: string, items: Piece[], intro = false) {
     list.append(button)
   }
 }
+/** New music by an AI, apart from the real works. */
+function madeByAi() {
+  const box = document.createElement('div'),
+    note = document.createElement('p')
+  box.className = 'imagined'
+  note.textContent = 'Beethoven wrote three movements. An AI composed what could come next.'
+  const before = list.childElementCount
+  group('Composed by AI', [...imagined], true)
+  box.append(...[...list.children].slice(before))
+  box.firstElementChild!.after(note)
+  list.append(box)
+}
 function render() {
   list.replaceChildren()
+  if (!search.value.trim()) madeByAi()
   if (!search.value.trim())
     group(
       'To begin with',
@@ -145,11 +159,12 @@ function render() {
       true,
     )
   const matches = searchPieces(pieces, search.value)
-  if (search.value.trim()) group('', matches, true)
+  const made = searchPieces(imagined, search.value)
+  if (search.value.trim()) group('', [...made, ...matches], true)
   else
     for (const [name, items] of Object.entries(Object.groupBy(matches, (p) => p.composer)))
       group(name, items!)
-  if (!matches.length) {
+  if (!matches.length && !made.length) {
     const none = document.createElement('p')
     none.textContent = 'No piece has that name. You can open a file of your own.'
     list.append(none)
@@ -262,6 +277,7 @@ async function load(source: Piece | File) {
   library()
   dialog.close()
   const id = generation
+  const ai = !(source instanceof File) && imagined.includes(source)
   // Most pieces open at once. Only a slow connection needs a message.
   const patience = window.setTimeout(() => {
     if (id === generation) notify('Preparing the piano…')
@@ -272,12 +288,12 @@ async function load(source: Piece | File) {
     } catch {
       throw Error('Audio is unavailable. Enable sound and reopen the piece.')
     }
-    const data = source instanceof File ? source : await fetch(pieceUrl(source))
+    const data = source instanceof File ? source : await fetch(ai ? '/' + source.path : pieceUrl(source))
     if (data instanceof Response && !data.ok) throw Error('This piece could not be loaded.')
     const bytes = await data.arrayBuffer()
     if (id !== generation) return
     const title = source instanceof File ? source.name : source.title
-    const piece = source instanceof File ? undefined : pieceId(source)
+    const piece = source instanceof File || ai ? undefined : pieceId(source)
     let duration = 0
     let preview!: Reply<'score'>['score']
     let warm: Promise<void> = Promise.resolve()
@@ -325,7 +341,7 @@ async function load(source: Piece | File) {
     if (!stage) throw Error(error || 'The piano needs WebGL 2.')
     stage.setNotes(notes, thoughts)
     position.disabled = false
-    counter?.start(current ? pieceId(current) : 'local', duration, look)
+    counter?.start(piece ?? 'local', duration, look)
     sampleStart = performance.now()
     frames = 0
     if (scale < 1) {

@@ -555,8 +555,16 @@ export function performScore(root: Element, name: string): PrintedScore {
   const seconds = clock(marks, beats)
   const level = loudness(marks)
   const accents = new Set(marks.filter((m) => m.kind === 'accent').map((m) => m.at.toFixed(2)))
-  const tops = new Map<number, number>()
-  for (const n of written) tops.set(n.at, Math.max(tops.get(n.at) ?? 0, n.pitch))
+  // The melody is the highest note of the upper staff, also while faster notes move below it.
+  const sung = new Set<Written>()
+  const upper = written.filter((n) => n.staff === 1)
+  let singing: Written | undefined
+  upper.forEach((n, i) => {
+    if (upper[i + 1]?.at === n.at) return
+    if (singing && singing.pitch > n.pitch && singing.at + singing.beats > n.at + 0.01) return
+    sung.add(n)
+    singing = n
+  })
 
   type Press = Omit<Note, 'id'> & { finger: number }
   let presses: Press[] = []
@@ -564,7 +572,7 @@ export function performScore(root: Element, name: string): PrintedScore {
     const start = seconds(note.at) + Math.max(0, note.roll) * 0.032
     const length = seconds(note.at + note.beats) - seconds(note.at)
     const step = note.tremolo ? length * (note.tremolo / note.beats) : 0
-    const melody = note.staff === 1 && tops.get(note.at) === note.pitch
+    const melody = sung.has(note)
     const velocity = Math.min(
       1,
       Math.max(

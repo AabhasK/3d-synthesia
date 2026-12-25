@@ -36,6 +36,7 @@ If you cloned without submodules, run `git submodule update --init --depth 1`. T
 - `src/fingering/` chooses the fingers with the cost model of the engine. It follows the numbers of printed scores where we have them, and plays a phrase with the same fingers each time.
 - `src/stage/` draws the picture with three.js: piano, falling notes, sparks, hands, clothes, lights and cameras.
 - `src/play/` is the page for playing yourself: chords and scales, the live sound, and a worker that plans the hands for each new note.
+- `public/imagined/` holds music composed by AI, for example an imagined fourth movement of the Moonlight Sonata. The list keeps it apart from the real works.
 - `src/contract.ts` is the interface between the picture and the rest of the app.
 - The rest of `src/` is the song list, the controls and the player.
 

@@ -26,6 +26,10 @@ Sheet engraving uses [Verovio 5.6.0](https://github.com/rism-digital/verovio/tre
 by the RISM Digital Center and contributors, unmodified under
 [LGPL 3.0 or later](public/licenses/verovio.txt).
 
+## Music composed by AI
+
+`public/imagined/moonlight-4.musicxml` is new music by Claude, an AI model of Anthropic, in the style of Beethoven's Moonlight Sonata. It is not a work by Beethoven. It is under the MIT license of this project.
+
 ## Sheet music
 
 `public/scores/` holds MusicXML editions of library pieces. The works are in the public domain. Most of the files do not name an editor or a license, see [the notice](public/licenses/scores.txt).
