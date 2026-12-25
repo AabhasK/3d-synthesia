@@ -70,6 +70,7 @@ interface Written {
   /** Share of the written length that the key stays down. */
   hold: number
   accent: number
+  tenuto: boolean
   finger: number
   /** Grace notes before this note, first to last. */
   graces: { pitch: number; finger: number }[]
@@ -298,6 +299,7 @@ function readMeasures(parts: Element[]): Measure[] {
                     ? 1
                     : 0.93,
               accent: has('strong-accent') ? 0.16 : has('accent') ? 0.1 : 0,
+              tenuto: has('tenuto'),
               finger: finger ?? 0,
               graces: (!chord && waiting.get(voice)) || [],
               roll: has('arpeggiate') ? 0 : -1,
@@ -550,21 +552,25 @@ export function performScore(root: Element, name: string): PrintedScore {
     beats += measure.beats
   }
   marks.sort((a, b) => a.at - b.at)
-  written.sort((a, b) => a.at - b.at || a.pitch - b.pitch)
+  // Two voices can share a key. Then the longer note comes last and leads.
+  written.sort((a, b) => a.at - b.at || a.pitch - b.pitch || a.beats - b.beats)
 
   const seconds = clock(marks, beats)
   const level = loudness(marks)
   const accents = new Set(marks.filter((m) => m.kind === 'accent').map((m) => m.at.toFixed(2)))
   // The melody is the highest note of the upper staff, also while faster notes move below it.
+  // Tenuto marks in the lower staff give the melody to the left hand.
   const sung = new Set<Written>()
+  const lead = written.filter((n) => n.tenuto && n.staff !== 1)
   const upper = written.filter((n) => n.staff === 1)
   let singing: Written | undefined
   upper.forEach((n, i) => {
     if (upper[i + 1]?.at === n.at) return
     if (singing && singing.pitch > n.pitch && singing.at + singing.beats > n.at + 0.01) return
-    sung.add(n)
     singing = n
+    if (!lead.some((l) => l.at < n.at + 0.01 && l.at + l.beats > n.at + 0.01)) sung.add(n)
   })
+  for (const n of lead) sung.add(n)
 
   type Press = Omit<Note, 'id'> & { finger: number }
   let presses: Press[] = []
@@ -579,6 +585,7 @@ export function performScore(root: Element, name: string): PrintedScore {
         0.12,
         level(note.at) +
           note.accent +
+          (note.tenuto ? 0.05 : 0) +
           (accents.has(note.at.toFixed(2)) ? 0.15 : 0) +
           (melody ? 0.04 : -0.03),
       ),
@@ -618,6 +625,7 @@ export function performScore(root: Element, name: string): PrintedScore {
     const before = latest.get(note.pitch)
     if (before && note.time - before.time < 0.03) {
       before.duration = Math.max(before.duration, note.duration)
+      before.velocity = Math.max(before.velocity, note.velocity)
       before.finger ||= note.finger
       continue
     }

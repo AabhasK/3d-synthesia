@@ -142,7 +142,7 @@ function madeByAi() {
   const box = document.createElement('div'),
     note = document.createElement('p')
   box.className = 'imagined'
-  note.textContent = 'Beethoven wrote three movements. An AI composed what could come next.'
+  note.textContent = 'Where a famous work ends, an AI imagines what could come next.'
   const before = list.childElementCount
   group('Composed by AI', [...imagined], true)
   box.append(...[...list.children].slice(before))

@@ -121,17 +121,30 @@ test('opens compressed scores and refuses damaged files', async () => {
   assert.throws(() => play(start), /no piano notes/)
 })
 
-test('the music composed by AI plays, and its melody is louder than the notes below it', async () => {
+test('the music composed by AI plays, and its melody is louder than the notes around it', async () => {
   const { readFile } = await import('node:fs/promises')
   const { imagined } = await import('../src/imagined.ts')
+  const scores = []
   for (const piece of imagined) {
     const text = await readFile(new URL('../public/' + piece.path, import.meta.url), 'utf8')
     const score = performScore(readXml(text), piece.title)
     assert.deepEqual(score.warnings, [])
-    assert.ok(Math.abs(score.duration - piece.seconds) < 2, String(score.duration))
-    // Bar 3: the melody holds G sharp 4 while triplets move below it.
-    const bar = score.notes.filter((n) => n.time >= score.bars[2].start && n.time < score.bars[2].end)
-    const melody = bar.find((n) => n.pitch === 68)
-    assert.ok(bar.filter((n) => n.track === 1 && n.pitch < 68).every((n) => n.velocity < melody.velocity))
+    assert.ok(Math.abs(score.duration - piece.seconds) < 2, piece.title + ' ' + score.duration)
+    scores.push(score)
   }
+  const louder = (score, bar, melody, others) => {
+    const { start, end } = score.bars[bar - 1]
+    const notes = score.notes.filter((n) => n.time >= start - 0.01 && n.time < end - 0.01)
+    const sung = notes.find((n) => n.pitch === melody)
+    // Only the next second, because the whole bar can grow louder.
+    const rest = notes.filter((n) => others(n) && Math.abs(n.time - sung.time) < 1)
+    assert.ok(rest.length > 2)
+    assert.ok(rest.every((n) => n.velocity < sung.velocity), 'bar ' + bar)
+  }
+  const [sonata, etude] = scores
+  // The right hand holds G sharp 4 while triplets move below it.
+  louder(sonata, 3, 68, (n) => n.track === 1 && n.pitch < 68)
+  // Tenuto marks give the melody, B 3, to the left hand below the triplets.
+  louder(sonata, 17, 59, (n) => n.track === 1)
+  louder(etude, 2, 75, (n) => n.track === 1 && n.pitch < 75)
 })
