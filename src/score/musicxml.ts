@@ -242,6 +242,8 @@ function readMeasures(parts: Element[]): Measure[] {
             if (!chord && !grace) {
               last = at
               at += beats
+              // A rest also fills the bar.
+              measure.beats = Math.max(measure.beats, at)
             }
             const voice = value(item, 'voice') || '1'
             const notations = item.children.filter((c) => c.name === 'notations')

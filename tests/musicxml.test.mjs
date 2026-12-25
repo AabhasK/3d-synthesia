@@ -35,6 +35,25 @@ test('notes, chords, ties and fingers', () => {
   assert.ok(s.notes[2].duration > 2.7)
 })
 
+test('a rest at the end of a bar and a bar of rests keep their time', () => {
+  const rest = (beats) => `<note><rest/><duration>${beats}</duration><voice>1</voice></note>`
+  const s = play(start + note('C', 4) + rest(3), rest(4), note('D', 4))
+  assert.deepEqual(s.bars.map((bar) => Math.round(bar.start)), [0, 4, 8])
+  near(s.notes[1].time, 8)
+})
+
+test('a tenuto in the lower staff gives the melody to the left hand', () => {
+  const low = (extra) => `<staff>2</staff>` + extra
+  const s = play(
+    start +
+      ['E', 'G', 'E', 'G'].map((step) => note(step, 5, '<staff>1</staff>')).join('') +
+      '<backup><duration>4</duration></backup>' +
+      note('C', 3, low(marks('<articulations><tenuto/></articulations>')), 4),
+  )
+  const sung = s.notes.find((n) => n.pitch === 48)
+  assert.ok(s.notes.every((n) => n === sung || n.velocity < sung.velocity))
+})
+
 test('dynamics, hairpins, accents and staccato shape the sound', () => {
   const four = note('C', 4) + note('D', 4) + note('E', 4) + note('F', 4)
   const s = play(
@@ -142,9 +161,9 @@ test('the music composed by AI plays, and its melody is louder than the notes ar
     assert.ok(rest.every((n) => n.velocity < sung.velocity), 'bar ' + bar)
   }
   const [sonata, etude] = scores
+  // The right hand holds B 4 above fast broken chords in the left hand.
+  louder(sonata, 17, 71, (n) => n.track === 2)
   // The right hand holds G sharp 4 while triplets move below it.
-  louder(sonata, 3, 68, (n) => n.track === 1 && n.pitch < 68)
-  // Tenuto marks give the melody, B 3, to the left hand below the triplets.
-  louder(sonata, 17, 59, (n) => n.track === 1)
+  louder(sonata, 103, 68, (n) => n.track === 1 && n.pitch < 68)
   louder(etude, 2, 75, (n) => n.track === 1 && n.pitch < 75)
 })
