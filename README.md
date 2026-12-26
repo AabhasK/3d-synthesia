@@ -46,7 +46,7 @@ MIDI, MusicXML and ABC files that you open stay on your device. A MusicXML score
 
 Press **Compose with your AI** on the page. Your own Claude or ChatGPT turns its idea of you into a piano piece, and the hands play it. There are two ways:
 
-- **Connector.** Press **Connect to Claude**, or add `https://3d-synthesia.vercel.app/mcp` as a custom connector without sign-in. Then ask for a piece in any chat. The assistant writes ABC notation, the server checks the bars and the reach of each hand, and you get a link that plays the piece. Anyone with the link can open it.
+- **Connector.** Press **Connect to Claude**, which opens [its page in the Claude directory](https://claude.ai/directory/connectors/aabhask-3d-synthesia), or add `https://3d-synthesia.vercel.app/mcp` as a custom connector without sign-in. Then ask for a piece in any chat. The assistant writes ABC notation, the server checks the bars and the reach of each hand, and you get a link that plays the piece. Anyone with the link can open it.
 - **Prompt.** Copy the prompt, give it to your assistant and paste the answer. The music stays on your device.
 
 Things to ask when the connector is on:

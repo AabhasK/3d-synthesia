@@ -75,10 +75,14 @@ export function composeWindow(play: (music: NonNullable<ReturnType<typeof findMu
         promptFor(wish.value),
         'The prompt is copied too. Paste it if the chat opens empty.',
       )
-  const connect = new URL('https://claude.ai/customize/connectors')
-  connect.searchParams.set('modal', 'add-custom-connector')
-  connect.searchParams.set('connectorName', '3d-synthesia by AabhasK')
-  connect.searchParams.set('connectorUrl', address)
+  // The Claude directory lists the public site. A copy elsewhere is added as a custom connector.
+  const connect = new URL('https://claude.ai/directory/connectors/aabhask-3d-synthesia')
+  if (location.hostname !== '3d-synthesia.vercel.app') {
+    connect.pathname = '/customize/connectors'
+    connect.searchParams.set('modal', 'add-custom-connector')
+    connect.searchParams.set('connectorName', '3d-synthesia by AabhasK')
+    connect.searchParams.set('connectorUrl', address)
+  }
   get<HTMLAnchorElement>('#connect').href = connect.href
 
   answer.oninput = () => (alert.textContent = '')
