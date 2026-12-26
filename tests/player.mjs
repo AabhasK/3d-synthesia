@@ -127,6 +127,25 @@ try {
     )
   }
   await page.getByRole('button', { name: 'Back to song selection' }).click()
+  // The list must not lie over the floating button, at any width.
+  for (const [width, height] of [
+    [390, 844],
+    [820, 700],
+    [960, 540],
+    [1024, 768],
+    [1179, 700],
+    [1180, 700],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.waitForFunction(() => {
+      const button = document.querySelector('#compose')
+      const { left, top, width, height } = button.getBoundingClientRect()
+      return [0.1, 0.5, 0.9].every((part) =>
+        button.contains(document.elementFromPoint(left + width * part, top + height / 2)),
+      )
+    })
+  }
   await page.setViewportSize({ width: 390, height: 844 })
   await page
     .locator('input[type=file]')

@@ -61,4 +61,6 @@ To try the connector on your own computer, start the page and run `claude mcp ad
 
 ## Credits and license
 
+3d-synthesia is an independent open source project by AabhasK. It is not made by, affiliated with or endorsed by Synthesia.
+
 The code is under the [MIT license](LICENSE). The recordings, MIDI files and hand mesh have their own licenses and authors, listed in [CREDITS.md](CREDITS.md). The learned hand movement is for non-commercial use only.

@@ -78,7 +78,7 @@ export async function connector(request: Request, shelf: Shelf): Promise<Respons
       headers: { Allow: 'POST' },
     })
   const server = new Server(
-    { name: '3d-synthesia', title: '3D Synthesia', version: '1.0.0' },
+    { name: 'aabhask-3d-synthesia', title: '3d-synthesia by AabhasK', version: '1.0.1' },
     { capabilities: { tools: {} } },
   )
   const { origin } = new URL(request.url)

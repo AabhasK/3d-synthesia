@@ -77,7 +77,7 @@ export function composeWindow(play: (music: NonNullable<ReturnType<typeof findMu
       )
   const connect = new URL('https://claude.ai/customize/connectors')
   connect.searchParams.set('modal', 'add-custom-connector')
-  connect.searchParams.set('connectorName', '3d-synthesia')
+  connect.searchParams.set('connectorName', '3d-synthesia by AabhasK')
   connect.searchParams.set('connectorUrl', address)
   get<HTMLAnchorElement>('#connect').href = connect.href
 
