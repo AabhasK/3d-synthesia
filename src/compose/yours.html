@@ -3,9 +3,23 @@
   Your assistant has an idea of who you are. Ask it to turn that idea into a piano piece, and I will
   play it.
 </p>
+<div class="once">
+  <h3>Connect Claude once</h3>
+  <p>
+    Then ask in any chat: “Compose my personality piece and play it.” Claude gives you a link that
+    plays it here. You need no account on this page.
+  </p>
+  <div class="row">
+    <a id="connect" class="first" target="_blank" rel="noreferrer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#claude-mark" /></svg>Connect to Claude
+    </a>
+    <button type="button" id="copy-address">Copy the address</button>
+  </div>
+  <p>ChatGPT takes the address on some plans. The prompt below works on all of them.</p>
+</div>
 <ol>
   <li>
-    <label for="wish">Copy the prompt for your personality piece</label>
+    <label for="wish">Or copy the prompt for your personality piece</label>
     <input
       id="wish"
       maxlength="300"
@@ -13,7 +27,7 @@
       autocomplete="off"
     />
     <div class="row">
-      <button type="button" id="copy-prompt" class="first">Copy the prompt</button>
+      <button type="button" id="copy-prompt">Copy the prompt</button>
       <a id="ask-claude" target="_blank" rel="noreferrer">
         <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#claude-mark" /></svg>Open Claude
       </a>
@@ -32,20 +46,4 @@
     </div>
   </li>
 </ol>
-<div class="once">
-  <h3>Or connect Claude once</h3>
-  <p>
-    Then ask for a piece in any chat. Claude composes it and gives you a link that plays it here. You
-    do not copy or paste, and you need no account on this page.
-  </p>
-  <div class="row">
-    <a id="connect" target="_blank" rel="noreferrer">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#claude-mark" /></svg>Connect to Claude
-    </a>
-    <button type="button" id="copy-address">Copy the address</button>
-  </div>
-  <p>
-    ChatGPT takes the address on some plans. The prompt works on all of them.
-    <a href="/privacy.html" target="_blank">Privacy</a>
-  </p>
-</div>
+<p><a href="/privacy.html" target="_blank">Privacy</a></p>
