@@ -36,7 +36,9 @@ test('an assistant composes a piece and gets a link that opens it', async () => 
     tools.map((t) => t.name),
     ['play_on_piano'],
   )
-  assert.match(tools[0].description, /V:2 clef=bass/)
+  assert.match(tools[0].inputSchema.properties.abc.description, /V:2 clef=bass/)
+  // The text describes the tool. It gives the assistant no orders.
+  assert.doesNotMatch(JSON.stringify(tools), /\byou\b|memory|the person|call the tool/i)
 
   const call = { name: 'play_on_piano', arguments: { abc } }
   const { structuredContent: result, isError } = await client.callTool(call)

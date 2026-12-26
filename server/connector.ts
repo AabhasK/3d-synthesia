@@ -2,24 +2,26 @@ import { createHash } from 'node:crypto'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { rules } from '../src/compose/guide.js'
+import { notation } from '../src/compose/guide.js'
 import { findAbc, LONGEST, reviewAbc } from '../src/score/abc.js'
 import type { Shelf } from './shelf.js'
 
 const tool = {
   name: 'play_on_piano',
   title: 'Play on the 3D piano',
-  description: `Play a piano piece that you compose. You get a link to a page where two animated 3D hands perform it. Use this when a person asks you to compose or play piano music.
+  description: `Plays a new piano composition on a web page, where two animated 3D hands perform it, and returns the link to that page. For requests to compose piano music or to hear a composed piece on the piano.
 
-${rules}
+The result has the link, the title, the length in seconds and a list of problems, for example a bar that does not fill the meter or a chord that one hand cannot reach. A corrected piece can be sent again and gets its own link.
 
-If the result lists problems, correct the music and call the tool again before you answer. Then give the person the link exactly as it is, and say a few words about the piece. Anyone with the link can open the piece, so put nothing private in it.`,
+Each piece is saved, and anyone who has its link can open it.`,
   inputSchema: {
     type: 'object' as const,
     properties: {
       abc: {
         type: 'string',
-        description: 'The whole piece as ABC text, from X:1 to the last bar.',
+        description: `The whole piece as text, from X:1 to the last bar. ${notation}
+
+Pieces of 24 to 48 bars suit the page best, with a theme that a listener can hum, a contrasting middle, one high point, a true ending and a left hand that moves.`,
       },
     },
     required: ['abc'],
@@ -53,7 +55,7 @@ async function play(input: unknown, origin: string, shelf: Shelf) {
   } catch (error) {
     console.error('A piece was not saved.', error)
     return fail(
-      `The link could not be made. Give the person the ABC text in a code block. They can paste it at ${origin} under "Compose with your AI".`,
+      `The piece was not saved, so there is no link. The page can still play the ABC text: paste it at ${origin} under "Compose with your AI".`,
     )
   }
   const result = {
