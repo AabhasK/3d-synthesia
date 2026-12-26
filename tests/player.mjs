@@ -60,8 +60,9 @@ try {
   await page.getByText(/I find no music in this text/).waitFor()
   await page.locator('#answer').fill('Here you are:\n```abc\n' + abc + '\n```\nEnjoy!')
   await page.getByRole('button', { name: 'Play it' }).click()
+  // Until the new piece opens, the page still holds the title and the position of the last one.
+  await page.waitForFunction(() => document.querySelector('#track em').textContent === 'Small Rain')
   await page.waitForFunction(() => document.querySelector('#position').valueAsNumber > 0.5)
-  assert.equal(await page.locator('#track em').textContent(), 'Small Rain')
   await page.getByRole('button', { name: 'Back to song selection' }).click()
   const assistant = new Client({ name: 'test', version: '1.0.0' })
   await assistant.connect(new StreamableHTTPClientTransport(new URL(origin + '/mcp')))
