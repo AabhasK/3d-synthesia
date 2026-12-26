@@ -3,6 +3,8 @@ import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { once } from 'node:events'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
 let browser
@@ -45,6 +47,32 @@ try {
   await page.getByRole('button', { name: /imagined fourth movement/ }).click()
   await page.waitForFunction(() => document.querySelector('#position').valueAsNumber > 0.5)
   await page.getByRole('button', { name: 'Back to song selection' }).click()
+  // A visitor's own assistant: the answer in the window, then a link from the connector.
+  const abc = 'X:1\nT:Small Rain\nC:Claude\nM:4/4\nL:1/4\nQ:1/4=90\nK:Am\nV:1 clef=treble\ne2 c2|A4|]\nV:2 clef=bass\nA,,E,A,C|A,,4|]'
+  await page.getByRole('button', { name: 'Compose with your AI' }).click()
+  await page.locator('#wish').fill('slow & warm')
+  const chat = new URL(await page.getByRole('link', { name: 'Open Claude' }).getAttribute('href'))
+  assert.match(chat.searchParams.get('q'), /portrait of me[\s\S]*slow & warm[\s\S]*V:2 clef=bass/)
+  const connect = new URL(await page.getByRole('link', { name: 'Connect to Claude' }).getAttribute('href'))
+  assert.equal(connect.searchParams.get('connectorUrl'), origin + '/mcp')
+  await page.locator('#answer').fill('I would rather talk about music.')
+  await page.getByRole('button', { name: 'Play it' }).click()
+  await page.getByText(/I find no music in this text/).waitFor()
+  await page.locator('#answer').fill('Here you are:\n```abc\n' + abc + '\n```\nEnjoy!')
+  await page.getByRole('button', { name: 'Play it' }).click()
+  await page.waitForFunction(() => document.querySelector('#position').valueAsNumber > 0.5)
+  assert.equal(await page.locator('#track em').textContent(), 'Small Rain')
+  await page.getByRole('button', { name: 'Back to song selection' }).click()
+  const assistant = new Client({ name: 'test', version: '1.0.0' })
+  await assistant.connect(new StreamableHTTPClientTransport(new URL(origin + '/mcp')))
+  const made = await assistant.callTool({ name: 'play_on_piano', arguments: { abc } })
+  await assistant.close()
+  await page.goto(made.structuredContent.link)
+  await page.getByText('Composed by Claude').waitFor()
+  await page.getByRole('button', { name: 'Play it' }).click()
+  await page.waitForFunction(() => document.querySelector('#position').valueAsNumber > 0.5)
+  await page.getByRole('button', { name: 'Back to song selection' }).click()
+  assert.equal(new URL(page.url()).hash, '')
   const search = page.getByRole('searchbox')
   await search.fill('debussy clair')
   const piece = page.getByRole('button', { name: /Clair de lune/ }).first()

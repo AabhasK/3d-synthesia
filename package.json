@@ -14,16 +14,18 @@
     "dev:stage": "vite --config src/stage/dev/vite.config.ts",
     "build": "pnpm check && vite build",
     "preview": "vite preview",
-    "check": "tsc --noEmit",
-    "test": "node --import tsx --test tests/library.test.mjs tests/motion.test.mjs tests/samples.test.mjs tests/musicxml.test.mjs tests/sheet.test.mjs tests/expression.test.mjs tests/play.test.mjs tests/play-hands.test.mjs",
+    "check": "tsc --noEmit && tsc -p api",
+    "test": "node --import tsx --test tests/library.test.mjs tests/motion.test.mjs tests/samples.test.mjs tests/musicxml.test.mjs tests/sheet.test.mjs tests/expression.test.mjs tests/play.test.mjs tests/play-hands.test.mjs tests/abc.test.mjs tests/connector.test.mjs",
     "test:browser": "node tests/player.mjs && node tests/play-page.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "catalog:",
     "@openpiano/audio": "workspace:*",
     "@openpiano/fingering": "workspace:*",
     "@openpiano/motion": "workspace:*",
     "@openpiano/score": "workspace:*",
     "@vercel/analytics": "2.0.1",
+    "@vercel/blob": "3.0.1",
     "lucide": "catalog:",
     "three": "catalog:",
     "verovio": "5.6.0"

@@ -116,9 +116,9 @@ async function phone(name) {
     const box = await page.locator(selector).boundingBox()
     return { x: box.x + box.width / 2, y: box.y + box.height / 2, id }
   }
-  // The list moves wherever the finger starts: on the title, the search and a piece.
+  // The list moves wherever the finger starts: on the title, the search, a piece and the button.
   const height = page.viewportSize().height
-  for (const selector of ['h1', 'input[type=search]', 'section button >> nth=0']) {
+  for (const selector of ['h1', 'input[type=search]', 'section button >> nth=0', '#compose']) {
     await page.evaluate(() => (document.querySelector('main').scrollTop = 0))
     let from = await middle(selector, 1)
     if (from.y > height - 20) {

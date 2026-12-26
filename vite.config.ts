@@ -1,5 +1,6 @@
 import { sampleTransform } from './scripts/sample-transform.ts'
 import { expressionTransform } from './scripts/expression-transform.ts'
+import { localConnector } from './server/local.ts'
 import { defineConfig } from 'vite'
 import { cpSync, existsSync, statSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
@@ -14,6 +15,7 @@ export default defineConfig({
   optimizeDeps: { entries: ['index.html'] },
   build: { copyPublicDir: false, license: { fileName: 'third-party.md' } },
   plugins: [
+    localConnector(),
     { name: 'piano-expression', enforce: 'pre', transform: expressionTransform },
     { name: 'progressive-samples', enforce: 'pre', transform: sampleTransform },
     {

@@ -40,7 +40,24 @@ If you cloned without submodules, run `git submodule update --init --depth 1`. T
 - `src/contract.ts` is the interface between the picture and the rest of the app.
 - The rest of `src/` is the song list, the controls and the player.
 
-MIDI and MusicXML files that you open stay on your device. A MusicXML score plays with its own dynamics, articulation, tempo changes, repeats and finger numbers. Press S to see its sheet music, also for most library pieces.
+MIDI, MusicXML and ABC files that you open stay on your device. A MusicXML score plays with its own dynamics, articulation, tempo changes, repeats and finger numbers. Press S to see its sheet music, also for most library pieces.
+
+## Let your own assistant compose
+
+Press **Compose with your AI** on the page. Your own Claude or ChatGPT turns its idea of you into a piano piece, and the hands play it. There are two ways:
+
+- **Prompt.** Copy the prompt, give it to your assistant and paste the answer. The music stays on your device.
+- **Connector.** Press **Connect to Claude**, or add `https://3d-synthesia.vercel.app/mcp` as a custom connector without sign-in. Then ask for a piece in any chat. The assistant writes ABC notation, the server checks the bars and the reach of each hand, and you get a link that plays the piece. Anyone with the link can open it.
+
+Things to ask when the connector is on:
+
+- "Compose a short nocturne for a rainy evening and play it on the piano."
+- "Write a piano piece that shows who I am, and play it."
+- "Compose a playful scherzo in G minor, about two minutes long, and play it."
+
+If the page says that a link has no piece, copy the whole link again. If the assistant does not use the piano, turn the connector on in that chat. For other problems, open an [issue](https://github.com/AabhasK/3d-synthesia/issues). The [privacy page](https://3d-synthesia.vercel.app/privacy.html) says what is kept.
+
+To try the connector on your own computer, start the page and run `claude mcp add --transport http piano http://localhost:5173/mcp`. The local server keeps the pieces in memory. On Vercel they are kept in a private Blob store, which you connect to the project.
 
 ## Credits and license
 

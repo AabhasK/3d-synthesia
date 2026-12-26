@@ -3,6 +3,7 @@ import { soundingNotes } from './expression'
 import { sheetControl } from './sheet/control'
 import { librarySheet } from './sheet/library'
 import { imagined } from './imagined'
+import { composeWindow, findMusic } from './compose/window'
 import credits from './credits.html?raw'
 import { pageViews, statistics } from './statistics'
 import { Piano } from '@openpiano/audio'
@@ -191,6 +192,45 @@ get('#ai').onclick = () => {
   get('article').replaceChildren(box)
   dialog.showModal()
 }
+get('#compose').onclick = () => {
+  get('article').replaceChildren(composeWindow(playMusic))
+  dialog.showModal()
+}
+function playMusic(music: NonNullable<ReturnType<typeof findMusic>>) {
+  void load(new File([music.text], music.title), music.composer)
+}
+/** A link from the connector names a piece. Sound needs a click, so the piece waits for one. */
+async function openLink() {
+  const id = /^#piece=([\w-]+)$/.exec(location.hash)?.[1]
+  if (!id) return
+  try {
+    const answer = await fetch('/api/piece?id=' + id)
+    const music = answer.ok ? findMusic(await answer.text()) : undefined
+    if (!music)
+      throw Error(
+        answer.status === 404 || answer.ok
+          ? 'This link has no piece. Copy the whole link and try again.'
+          : 'The piece could not be loaded. Try again in a moment.',
+      )
+    const box = document.createElement('div'),
+      title = document.createElement('h1'),
+      by = document.createElement('p'),
+      play = document.createElement('button')
+    box.className = 'gift'
+    title.textContent = music.title
+    by.textContent = music.composer ? 'Composed by ' + music.composer : 'Composed by AI'
+    play.textContent = 'Play it'
+    play.autofocus = true
+    play.onclick = () => playMusic(music)
+    box.append(title, by, play)
+    get('article').replaceChildren(box)
+    if (!dialog.open) dialog.showModal()
+  } catch (e) {
+    notify(e instanceof Error ? e.message : 'The piece could not be loaded.', 5500)
+  }
+}
+window.addEventListener('hashchange', () => void openLink())
+void openLink()
 get('#credits').onclick = () => {
   get('article').innerHTML = credits
   if (import.meta.env.VITE_ANALYTICS === '1')
@@ -206,6 +246,7 @@ get('#credits').onclick = () => {
   dialog.showModal()
 }
 function library() {
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
   if (own) {
     own.close()
     own = undefined
@@ -260,7 +301,7 @@ function read(
       fail('')
     }
     reader.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
-      if ('error' in data) fail(' Choose a MIDI or MusicXML file with piano notes.')
+      if ('error' in data) fail(' Choose a MIDI, MusicXML or ABC file with piano notes.')
       else if ('score' in data) onScore(data)
       else if ('more' in data) for (const [index, part] of data.more) thoughts.set(index, part)
       else if ('done' in data) reading = false
@@ -272,7 +313,7 @@ function read(
     reader.postMessage({ bytes, name, piece, fall: fallSeconds } satisfies WorkerRequest, [bytes])
   })
 }
-async function load(source: Piece | File) {
+async function load(source: Piece | File, author?: string) {
   library()
   dialog.close()
   const id = generation
@@ -296,7 +337,7 @@ async function load(source: Piece | File) {
     let duration = 0
     let preview!: Reply<'score'>['score']
     let warm: Promise<void> = Promise.resolve()
-    const composer = source instanceof File ? undefined : source.composer
+    const composer = source instanceof File ? author : source.composer
     /** Show the piano with the title while the worker plans the hands. */
     const open = async () => {
       await ready

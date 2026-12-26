@@ -1,8 +1,9 @@
-import { parseMidi } from '@openpiano/score'
+import { parseMidi, writeMidi } from '@openpiano/score'
 import type { MidiScore, PlayedNote } from '@openpiano/score'
 import { express } from '../expression'
 import { planPerformance } from './index'
 import { printedFingers } from './printed'
+import { findAbc, performAbc } from '../score/abc'
 import { performScore, type Bar } from '../score/musicxml'
 import { looksLikeXml, musicXmlText, readXml } from '../score/xml'
 import { think, type Thoughts } from '../stage/motion/mind'
@@ -35,13 +36,23 @@ function delay<T extends { time: number }>(items: readonly T[], seconds: number)
   return items.map((item) => ({ ...item, time: item.time + seconds }))
 }
 
+/** ABC notation becomes MIDI, with a track for each hand. */
+function readNotes(bytes: ArrayBuffer, name: string): MidiScore {
+  const [m, t] = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength))
+  const abc = m === 0x4d && t === 0x54 ? undefined : findAbc(new TextDecoder().decode(bytes))
+  if (abc === undefined) return parseMidi(bytes, name)
+  const tune = performAbc(abc)
+  const midi = writeMidi({ ...tune, title: tune.title || name })
+  return parseMidi(midi.slice().buffer, name)
+}
+
 self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
   const post = (response: WorkerResponse, transfer: Transferable[] = []) =>
     self.postMessage(response, { transfer })
   try {
     const xml = looksLikeXml(data.bytes) ? await musicXmlText(data.bytes) : undefined
     const printed = xml === undefined ? undefined : performScore(readXml(xml), data.name)
-    const score = printed ?? parseMidi(data.bytes, data.name)
+    const score = printed ?? readNotes(data.bytes, data.name)
     if (!score.notes.length) throw new Error('No piano notes fit on the keyboard.')
     // The silence is part of the score, so notes, hands and sound share one clock from the start.
     const first = score.notes.reduce((time, note) => Math.min(time, note.time), Infinity)
